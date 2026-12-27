@@ -10,12 +10,27 @@ final class Database
 {
     public static function connect(): PDO
     {
-        $file = dirname(__DIR__).'/storage/'.basename(getenv('DEMO_DB') ?: 'shop.sqlite');
-        $isNew = ! is_file($file);
-        $pdo = new PDO('sqlite:'.$file, options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $isNew = ! is_file(self::file());
+        $pdo = self::open(self::file());
 
         if ($isNew) {
             self::seed($pdo);
+        }
+
+        return $pdo;
+    }
+
+    public static function file(): string
+    {
+        return dirname(__DIR__).'/storage/'.basename(getenv('DEMO_DB') ?: 'shop.sqlite');
+    }
+
+    public static function open(string $file, bool $readOnly = false): PDO
+    {
+        $pdo = new PDO('sqlite:'.$file, options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+
+        if ($readOnly) {
+            $pdo->exec('PRAGMA query_only = ON');
         }
 
         return $pdo;

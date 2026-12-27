@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const attacks = /attacks\.spec/;
+const serverOnly = /(attacks|public-demo)\.spec/; // the browser makes no difference
 const noJs = /no-javascript\.spec/;
 
 export default defineConfig({
@@ -15,8 +15,8 @@ export default defineConfig({
     use: { locale: 'es-DO', trace: 'retain-on-failure' },
     projects: [
         { name: 'chromium', use: devices['Desktop Chrome'], testIgnore: noJs },
-        { name: 'firefox', use: devices['Desktop Firefox'], testIgnore: [noJs, attacks] },
-        { name: 'webkit', use: devices['Desktop Safari'], testIgnore: [noJs, attacks] },
+        { name: 'firefox', use: devices['Desktop Firefox'], testIgnore: [noJs, serverOnly] },
+        { name: 'webkit', use: devices['Desktop Safari'], testIgnore: [noJs, serverOnly] },
         { name: 'no-javascript', use: { ...devices['Desktop Chrome'], javaScriptEnabled: false }, testMatch: noJs },
     ],
 });

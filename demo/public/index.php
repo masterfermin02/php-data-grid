@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Demo\Database;
+use Demo\Visitor;
 use Masterfermin02\DataGrid\Column;
 use Masterfermin02\DataGrid\ColumnType;
 use Masterfermin02\DataGrid\DataGrid;
@@ -12,7 +13,8 @@ use Masterfermin02\DataGrid\Rendering\Labels;
 
 require __DIR__.'/../vendor/autoload.php';
 
-$pdo = Database::connect();
+$isPublic = (bool) getenv('DEMO_PUBLIC');
+$pdo = $isPublic ? Visitor::connect() : Database::connect();
 $money = fn (mixed $value): string => '$'.number_format((float) $value, 2);
 
 $grids = [
@@ -83,6 +85,13 @@ $sections = array_map(fn (DataGrid $grid): string => $grid->render(), $grids);
 </head>
 <body>
     <h1>Prueba de php-data-grid</h1>
+    <?php if ($isPublic) { ?>
+        <p>
+            Cambia lo que quieras: trabajas en una copia que solo ves tú y que se borra una hora después de tu último cambio.
+            No escribas datos reales. El código está en <a href="https://github.com/masterfermin02/php-data-grid">GitHub</a>.
+        </p>
+        <form method="post" action="/"><button name="reset" value="1">Volver a los datos iniciales</button></form>
+    <?php } ?>
     <?php foreach ($sections as $title => $html) { ?>
         <h2><?= htmlspecialchars($title) ?></h2>
         <?= $html ?>

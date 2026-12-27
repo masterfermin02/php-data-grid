@@ -21,8 +21,9 @@ final class Visitor
 
     public static function connect(): PDO
     {
-        session_start();
         self::explainFullCopy();
+        self::sendHeaders();
+        session_start();
 
         $known = $_SESSION !== [];
         $file = self::folder().'/'.($_SESSION['copy'] ??= bin2hex(random_bytes(16))).'.sqlite';
@@ -51,6 +52,15 @@ final class Visitor
         $pdo->exec('PRAGMA max_page_count = '.self::MAX_PAGES);
 
         return $pdo;
+    }
+
+    private static function sendHeaders(): void
+    {
+        header_remove('X-Powered-By');
+        header('X-Content-Type-Options: nosniff');
+        header('X-Robots-Tag: noindex, nofollow');
+        header('Referrer-Policy: strict-origin-when-cross-origin');
+        header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
     }
 
     private static function folder(): string

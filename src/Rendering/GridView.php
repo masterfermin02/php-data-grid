@@ -17,9 +17,10 @@ final readonly class GridView
     /**
      * @param  list<Column>  $columns
      * @param  list<array<string, mixed>>  $rows
+     * @param  array<string, array<string, string>>  $filters  active filters: column => value under "is", "from" or "to"
      * @param  list<ExportFormat>  $exports
      * @param  array<array-key, mixed>  $foreignQuery  query parameters that belong to the rest of the page
-     * @param  Closure(array<string, scalar|null>): string  $url  builds a link, given changes to the grid state
+     * @param  Closure(array<string, scalar|array<string, mixed>|null>): string  $url  builds a link, given changes to the grid state
      * @param  Closure(array<string, mixed>): bool  $canEdit
      * @param  Closure(array<string, mixed>): bool  $canDelete
      * @param  string|null  $csrfField  extra top-level field where the framework expects the token
@@ -31,6 +32,7 @@ final readonly class GridView
         public array $columns,
         public array $rows,
         public Criteria $criteria,
+        public array $filters,
         public int $page,
         public int $pages,
         public int $total,

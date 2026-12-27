@@ -35,6 +35,12 @@ final readonly class Labels
         public string $notAllowed = 'You cannot do that with this record.',
         public string $fixErrors = 'Please check the highlighted fields.',
         public string $failed = 'We could not confirm the change. Reload the page to check before trying again.',
+        public string $filters = 'Filters',
+        public string $applyFilters = 'Apply filters',
+        public string $clearFilters = 'Clear filters',
+        public string $all = 'All',
+        public string $from = 'From',
+        public string $to = 'To',
     ) {}
 
     public static function english(): self
@@ -70,6 +76,12 @@ final readonly class Labels
             notAllowed: 'No puedes hacer eso con este registro.',
             fixErrors: 'Revisa los campos marcados.',
             failed: 'No pudimos confirmar el cambio. Recarga la página para comprobarlo antes de intentarlo de nuevo.',
+            filters: 'Filtros',
+            applyFilters: 'Aplicar filtros',
+            clearFilters: 'Quitar filtros',
+            all: 'Todos',
+            from: 'Desde',
+            to: 'Hasta',
         );
     }
 }

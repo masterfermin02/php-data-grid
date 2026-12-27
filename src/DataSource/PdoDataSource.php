@@ -6,6 +6,8 @@ namespace Masterfermin02\DataGrid\DataSource;
 
 use InvalidArgumentException;
 use Masterfermin02\DataGrid\Criteria;
+use Masterfermin02\DataGrid\Filter;
+use Masterfermin02\DataGrid\FilterOperator;
 use PDO;
 use PDOStatement;
 use RuntimeException;
@@ -125,20 +127,46 @@ final readonly class PdoDataSource implements WritableDataSource
         [$conditions, $bindings] = $this->scopeConditions();
 
         if ($criteria->search !== '' && $criteria->searchColumns !== []) {
-            $term = '%'.strtr($criteria->search, ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
-            $cast = $this->driver === 'mysql' ? 'CHAR' : 'TEXT';
-            $like = $this->driver === 'pgsql' ? 'ILIKE' : 'LIKE';
-            $matches = [];
+            $conditions[] = '('.implode(' OR ', array_map($this->contains(...), $criteria->searchColumns)).')';
+            array_push($bindings, ...array_fill(0, count($criteria->searchColumns), self::pattern($criteria->search)));
+        }
 
-            foreach ($criteria->searchColumns as $column) {
-                $matches[] = "CAST({$this->quote($column)} AS {$cast}) {$like} ? ESCAPE '!'";
-                $bindings[] = $term;
-            }
-
-            $conditions[] = '('.implode(' OR ', $matches).')';
+        foreach ($criteria->filters as $filter) {
+            $conditions[] = $this->condition($filter);
+            $bindings[] = $filter->operator === FilterOperator::Contains ? self::pattern((string) $filter->value) : (string) $filter->value;
         }
 
         return [$conditions === [] ? '' : ' WHERE '.implode(' AND ', $conditions), $bindings];
+    }
+
+    private function condition(Filter $filter): string
+    {
+        if ($filter->operator === FilterOperator::Contains) {
+            return $this->contains($filter->column);
+        }
+
+        // Without the cast, PostgreSQL rejects 10.5 on an integer column.
+        $value = is_string($filter->value) ? '?' : 'CAST(? AS '.($this->driver === 'mysql' ? 'DECIMAL(65, 30)' : 'NUMERIC').')';
+
+        return $this->quote($filter->column).match ($filter->operator) {
+            FilterOperator::Equals => ' = ',
+            FilterOperator::AtLeast => ' >= ',
+            FilterOperator::AtMost => ' <= ',
+            FilterOperator::Before => ' < ',
+        }.$value;
+    }
+
+    private function contains(string $column): string
+    {
+        $cast = $this->driver === 'mysql' ? 'CHAR' : 'TEXT';
+        $like = $this->driver === 'pgsql' ? 'ILIKE' : 'LIKE';
+
+        return "CAST({$this->quote($column)} AS {$cast}) {$like} ? ESCAPE '!'";
+    }
+
+    private static function pattern(string $text): string
+    {
+        return '%'.strtr($text, ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
     }
 
     /**

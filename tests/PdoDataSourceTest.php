@@ -7,6 +7,8 @@ namespace Masterfermin02\DataGrid\Tests;
 use InvalidArgumentException;
 use Masterfermin02\DataGrid\Criteria;
 use Masterfermin02\DataGrid\DataSource\PdoDataSource;
+use Masterfermin02\DataGrid\Filter;
+use Masterfermin02\DataGrid\FilterOperator;
 use PDO;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -27,8 +29,9 @@ final class PdoDataSourceTest extends TestCase
             [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
         );
         $this->pdo->exec('DROP TABLE IF EXISTS dg_people');
-        $this->pdo->exec('CREATE TABLE dg_people (id INTEGER PRIMARY KEY, team INTEGER, name VARCHAR(100), age INTEGER)');
-        $this->pdo->exec("INSERT INTO dg_people VALUES (1, 1, 'Ana', 30), (2, 1, '100% Luis', 25), (3, 2, 'Eva', 30), (4, 2, 'snake_case', 41)");
+        $this->pdo->exec('CREATE TABLE dg_people (id INTEGER PRIMARY KEY, team INTEGER, name VARCHAR(100), age INTEGER, joined TIMESTAMP NULL)');
+        $this->pdo->exec("INSERT INTO dg_people VALUES (1, 1, 'Ana', 30, '2026-01-01 10:00:00'), (2, 1, '100% Luis', 25, '2026-01-15 10:00:00'),
+            (3, 2, 'Eva', 30, '2026-01-31 23:59:00'), (4, 2, 'snake_case', 41, NULL)");
     }
 
     #[Test]
@@ -50,6 +53,26 @@ final class PdoDataSourceTest extends TestCase
         self::assertSame([4], $this->ids($source, new Criteria('_', ['name'])));
         self::assertSame([4], $this->ids($source, new Criteria('41', ['name', 'age'])));
         self::assertSame(0, $source->count(new Criteria("' OR 1=1 --", ['name'])));
+    }
+
+    #[Test]
+    public function it_combines_filters_with_the_search_and_the_scope(): void
+    {
+        $source = new PdoDataSource($this->pdo, 'dg_people');
+        $filter = static fn (string $column, FilterOperator $operator, string|int|float $value): Criteria => new Criteria(filters: [new Filter($column, $operator, $value)]);
+
+        self::assertSame([1, 2], $this->ids($source, $filter('team', FilterOperator::Equals, '1')));
+        self::assertSame([1, 3, 4], $this->ids($source, $filter('age', FilterOperator::AtLeast, 25.5)));
+        self::assertSame([2], $this->ids($source, $filter('age', FilterOperator::AtMost, 25)));
+        self::assertSame([], $this->ids($source, $filter('age', FilterOperator::AtLeast, 1e40)));
+        self::assertSame([2], $this->ids($source, $filter('name', FilterOperator::Contains, '%')));
+        self::assertSame([1, 2, 3], $this->ids($source, $filter('joined', FilterOperator::Before, '2026-02-01')));
+        self::assertSame([3], $this->ids($source, new Criteria('a', ['name'], filters: [
+            new Filter('age', FilterOperator::AtLeast, 30),
+            new Filter('team', FilterOperator::Equals, '2'),
+            new Filter('joined', FilterOperator::AtLeast, '2026-01-31'),
+        ])));
+        self::assertSame(0, (new PdoDataSource($this->pdo, 'dg_people', scope: ['team' => 1]))->count($filter('team', FilterOperator::Equals, '2')));
     }
 
     #[Test]

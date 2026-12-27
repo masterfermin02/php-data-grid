@@ -20,11 +20,11 @@ $grids = [
         ->columns(
             Column::make('id', 'ID')->type(ColumnType::Number)->sortable(),
             Column::make('name', 'Nombre')->sortable()->searchable()->editable()->required(),
-            Column::make('category', 'Categoría')->sortable()->editable()->required()
+            Column::make('category', 'Categoría')->sortable()->filterable()->editable()->required()
                 ->options(['comida' => 'Comida', 'hogar' => 'Hogar', 'ropa' => 'Ropa', 'oficina' => 'Oficina']),
-            Column::make('price', 'Precio')->type(ColumnType::Number)->sortable()->editable()->required()->format($money),
-            Column::make('active', 'Activo')->type(ColumnType::Boolean)->sortable()->editable(),
-            Column::make('available_at', 'Disponible')->type(ColumnType::Date)->sortable()->editable(),
+            Column::make('price', 'Precio')->type(ColumnType::Number)->sortable()->filterable()->editable()->required()->format($money),
+            Column::make('active', 'Activo')->type(ColumnType::Boolean)->sortable()->filterable()->editable(),
+            Column::make('available_at', 'Disponible')->type(ColumnType::Date)->sortable()->filterable()->editable(),
             Column::make('notes', 'Notas')->type(ColumnType::LongText)->searchable()->editable()->hidden(),
         )
         ->perPage(8)->allowCreate()->allowEdit()->allowDelete()->exportable(),
@@ -49,7 +49,7 @@ $grids = [
     ), 'name'))
         ->columns(
             Column::make('name', 'Extensión')->sortable()->searchable(),
-            Column::make('version', 'Versión'),
+            Column::make('version', 'Versión')->filterable(),
         )
         ->perPage(8)->defaultSort('name'),
 ];

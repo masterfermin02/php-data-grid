@@ -28,6 +28,7 @@ final class Column
         public readonly array $options = [],
         public readonly ?Closure $formatter = null,
         public readonly bool $rawHtml = false,
+        public readonly bool $filterable = false,
     ) {}
 
     public static function make(string $name, ?string $label = null): self
@@ -52,6 +53,14 @@ final class Column
     public function searchable(bool $searchable = true): self
     {
         return $this->with(['searchable' => $searchable]);
+    }
+
+    /**
+     * Offer a filter that suits the type: a list, a range or a text to look for.
+     */
+    public function filterable(bool $filterable = true): self
+    {
+        return $this->with(['filterable' => $filterable]);
     }
 
     public function editable(bool $editable = true): self

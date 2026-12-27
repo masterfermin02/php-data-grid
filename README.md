@@ -1,6 +1,6 @@
 # PHP Data Grid
 
-Search, sort, paginate, edit and export a database table from a few lines of PHP. No framework, no jQuery and no JavaScript build step.
+Search, filter, sort, paginate, edit and export a database table from a few lines of PHP. No framework, no jQuery and no JavaScript build step.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/grid-dark.png">
@@ -45,7 +45,7 @@ $grid = DataGrid::make('customers', new PdoDataSource($pdo, 'customers'))
         Column::make('id', 'ID')->sortable(),
         Column::make('name')->sortable()->searchable()->editable()->required(),
         Column::make('email')->type(ColumnType::Email)->searchable()->editable(),
-        Column::make('plan')->options(['basic' => 'Basic', 'pro' => 'Pro'])->editable(),
+        Column::make('plan')->options(['basic' => 'Basic', 'pro' => 'Pro'])->filterable()->editable(),
     )
     ->perPage(25)
     ->allowCreate()
@@ -81,6 +81,7 @@ The CSS and JS files are in `resources/` if you would rather serve them yourself
 | `type(ColumnType::…)` | `Text`, `LongText`, `Number`, `Email`, `Date`, `DateTime`, `Boolean` |
 | `options([...])` | Select list; other values are rejected |
 | `sortable()`, `searchable()` | Enable sorting or searching |
+| `filterable()` | Offer a filter: a list for options and booleans, a range for numbers and dates, or a text to look for |
 | `editable()`, `required()` | Show in the form; make mandatory |
 | `hidden()` | Leave out of the table and exports |
 | `format(fn ($value, $row) => …)` | Change the displayed text (escaped) |

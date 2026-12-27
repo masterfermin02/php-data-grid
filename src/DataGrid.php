@@ -56,6 +56,8 @@ final class DataGrid
 
     private ?Request $request = null;
 
+    private ?FilterSet $filters = null;
+
     private ?FormState $failedForm = null;
 
     private ?string $error = null;
@@ -173,6 +175,7 @@ final class DataGrid
     public function handle(?Request $request = null): ?Response
     {
         $this->request = $request ?? Request::fromGlobals();
+        $this->filters = null;
         $this->failedForm = null;
         $this->error = null;
 
@@ -205,6 +208,7 @@ final class DataGrid
             columns: array_values($this->columns),
             rows: $this->source->fetch($criteria),
             criteria: $criteria,
+            filters: $this->filters()->values,
             page: $page,
             pages: $pages,
             total: $total,
@@ -424,24 +428,32 @@ final class DataGrid
             sort: $sortRequested ? $requested->name : $this->defaultSort,
             descending: $sortRequested ? $this->param('dir') === 'desc' : $this->defaultDescending,
             limit: $this->perPage,
+            filters: $this->filters()->filters,
         );
+    }
+
+    private function filters(): FilterSet
+    {
+        $state = $this->request?->query[$this->id] ?? null;
+
+        return $this->filters ??= FilterSet::fromInput($this->columns, is_array($state) ? $state['filter'] ?? null : null);
     }
 
     /**
      * Link to this page with changes to the grid state. One-off parameters
      * (open form, notice, export) are dropped unless set in $changes.
      *
-     * @param  array<string, scalar|null>  $changes
+     * @param  array<string, scalar|array<string, mixed>|null>  $changes
      */
     private function url(array $changes = []): string
     {
-        $state = [];
+        $state = ['filter' => $this->filters()->values];
 
         foreach (['q', 'sort', 'dir', 'page'] as $name) {
             $state[$name] = $this->param($name);
         }
 
-        $state = array_filter([...$state, ...$changes], static fn (mixed $v): bool => $v !== null && $v !== '');
+        $state = array_filter([...$state, ...$changes], static fn (mixed $v): bool => $v !== null && $v !== '' && $v !== []);
         $query = $this->request->query ?? [];
         unset($query[$this->id]);
 

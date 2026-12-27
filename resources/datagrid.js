@@ -45,13 +45,19 @@
     const swap = (grid, fresh, used = document.activeElement) => {
         const active = grid.contains(used) ? used : null;
         const heading = active?.closest('th');
+        const filter = active?.closest('.dg-filters') ? active.id : '';
         const searching = active?.closest('.dg-search');
         const column = heading ? [...heading.parentNode.children].indexOf(heading) : -1;
+
+        // Without active filters the panel arrives closed; keep it as the visitor left it.
+        const panel = fresh.querySelector('.dg-filters');
+        if (panel && grid.querySelector('.dg-filters')?.open) panel.open = true;
 
         grid.replaceWith(fresh);
 
         const target = fresh.querySelector('.dg-form [aria-invalid]')
             ?? fresh.querySelector(FIELD)
+            ?? (filter ? fresh.ownerDocument.getElementById(filter) : null)
             ?? (searching ? fresh.querySelector('.dg-search input[type=search]') : null)
             ?? (column >= 0 ? fresh.querySelectorAll('thead th')[column]?.querySelector('a') : null)
             ?? fresh;
@@ -160,7 +166,8 @@
         if (form.matches('.dg-search')) {
             event.preventDefault();
             const url = new URL(form.action);
-            url.search = new URLSearchParams(new FormData(form));
+            const params = [...new FormData(form)].filter(([key, value]) => value !== '' || !owns(nameOf(grid), key));
+            url.search = new URLSearchParams(params);
             visit(grid, url.href);
         } else if (form.matches('.dg-form, [data-dg-confirm]')) {
             event.preventDefault();

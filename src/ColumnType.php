@@ -48,6 +48,14 @@ enum ColumnType: string
         return $this === self::DateTime ? str_replace('T', ' ', $value) : $value;
     }
 
+    /**
+     * Whether it is filtered with a minimum and a maximum.
+     */
+    public function isRange(): bool
+    {
+        return in_array($this, [self::Number, self::Date, self::DateTime], true);
+    }
+
     private static function matchesFormat(string $value, string $format): bool
     {
         $date = DateTimeImmutable::createFromFormat('!'.$format, $value);

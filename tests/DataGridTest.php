@@ -56,6 +56,60 @@ final class DataGridTest extends TestCase
     }
 
     #[Test]
+    public function it_filters_by_column_and_keeps_the_filter_in_links_and_exports(): void
+    {
+        $grid = $this->grid()->columns(
+            Column::make('id')->type(ColumnType::Number)->sortable()->filterable(),
+            Column::make('name')->filterable(),
+            Column::make('email'),
+            Column::make('role')->options(['admin' => 'Admin', 'user' => 'User'])->filterable(),
+            Column::make('born')->type(ColumnType::Date)->filterable(),
+            Column::make('active')->type(ColumnType::Boolean)->filterable(),
+        );
+
+        foreach ([
+            '2' => ['role' => ['is' => 'user']],
+            '1' => ['role' => ['is' => 'user'], 'active' => ['is' => '0']],
+            '3' => ['id' => ['from' => '1', 'to' => '3']],
+        ] as $total => $filter) {
+            self::assertStringContainsString("1–{$total} of {$total}", $this->render($grid, ['filter' => $filter]));
+        }
+
+        self::assertStringContainsString('1–1 of 1', $this->render($grid, ['filter' => ['born' => ['from' => '1990-05-01', 'to' => '1990-05-01']]]));
+        self::assertStringContainsString('1–1 of 1', $this->render($grid, ['filter' => ['name' => ['is' => 'AN']]]));
+
+        $html = $this->render($grid, ['filter' => ['role' => ['is' => 'user']]]);
+        self::assertStringContainsString('users%5Bfilter%5D%5Brole%5D%5Bis%5D=user&amp;users%5Bsort%5D=id', $html);
+        self::assertStringContainsString('users%5Bfilter%5D%5Brole%5D%5Bis%5D=user&amp;users%5Bexport%5D=csv', $html);
+
+        $csv = $this->body($grid->handle(new Request(query: ['users' => ['export' => 'csv', 'filter' => ['role' => ['is' => 'admin']]]])));
+        self::assertStringContainsString('ana@example.com', $csv);
+        self::assertStringNotContainsString('f@example.com', $csv);
+    }
+
+    #[Test]
+    public function it_ignores_filters_that_are_invalid_or_not_offered(): void
+    {
+        $grid = $this->grid()->columns(
+            Column::make('name'),
+            Column::make('points')->type(ColumnType::Number)->filterable(),
+            Column::make('role')->options(['admin' => 'Admin'])->filterable(),
+            Column::make('born')->type(ColumnType::Date)->filterable(),
+            Column::make('active')->type(ColumnType::Boolean)->filterable(),
+        );
+
+        foreach ([
+            'x', ['role' => 'admin'], ['role' => ['is' => ['admin']]], ['role' => ['is' => "' OR 1=1 --"]],
+            ['secret' => ['is' => 's1']], ['name' => ['is' => 'Ana']], ['points' => ['from' => '1e999', 'to' => 'x']],
+            ['born' => ['from' => '2024-02-31', 'to' => '9999-12-31']], ['born' => ['from' => '0000-01-01']], ['active' => ['is' => '7']],
+        ] as $filter) {
+            $html = $this->render($grid, ['filter' => $filter]);
+            self::assertStringContainsString('1–3 of 3', $html);
+            self::assertStringNotContainsString('%5Bfilter%5D', $html);
+        }
+    }
+
+    #[Test]
     public function it_ignores_malformed_parameters(): void
     {
         self::assertStringContainsString('1–3 of 3', $this->render($this->grid(), ['q' => ['a'], 'sort' => ['b'], 'page' => ['c']]));
@@ -183,6 +237,33 @@ final class DataGridTest extends TestCase
 
         $this->expectException(LogicException::class);
         $grid->allowEdit();
+    }
+
+    #[Test]
+    public function array_sources_filter_like_databases(): void
+    {
+        $source = new ArrayDataSource([
+            ['id' => 1, 'on' => true, 'price' => 9.5, 'at' => '2026-01-31 23:59:00'],
+            ['id' => 2, 'on' => false, 'price' => '10', 'at' => '2026-02-01 00:00:00'],
+            ['id' => 3, 'on' => null, 'price' => null, 'at' => null],
+        ]);
+        $grid = DataGrid::make('a', $source)->exportable()->columns(
+            Column::make('id'),
+            Column::make('on')->type(ColumnType::Boolean)->filterable()->hidden(),
+            Column::make('price')->type(ColumnType::Number)->filterable()->hidden(),
+            Column::make('at')->type(ColumnType::DateTime)->filterable()->hidden(),
+        );
+
+        foreach ([
+            [['on' => ['is' => '0']], [2]],
+            [['price' => ['from' => '9.6']], [2]],
+            [['price' => ['to' => '9.5']], [1]],
+            [['at' => ['to' => '2026-01-31']], [1]],
+            [['at' => ['from' => '2026-02-01']], [2]],
+        ] as [$filter, $ids]) {
+            $json = $this->body($grid->handle(new Request(query: ['a' => ['export' => 'json', 'filter' => $filter]])));
+            self::assertSame(array_map(static fn (int $id): array => ['id' => $id], $ids), json_decode($json, true));
+        }
     }
 
     private function grid(): DataGrid

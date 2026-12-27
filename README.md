@@ -202,7 +202,7 @@ composer demo   # http://localhost:8080
 composer check   # code style, static analysis and tests
 ```
 
-The browser tests in `e2e/` cover normal use in Chromium, Firefox and WebKit, use without JavaScript, and attacks (SQL injection, XSS, CSRF, forged requests, CSV formulas). They need Node 22.5+ and run on a private copy of the demo project, expected in `../php-data-grid-demo` or in `DEMO_DIR`:
+The browser tests in `e2e/` cover normal use in Chromium, Firefox and WebKit, use without JavaScript, and attacks (SQL injection, XSS, CSRF, forged requests, CSV formulas). They run on private copies of the project in [`demo/`](demo), on GitHub with every change and locally with Node 22.5+:
 
 ```bash
 npm --prefix e2e ci

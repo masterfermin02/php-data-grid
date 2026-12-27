@@ -1,0 +1,22 @@
+{
+    "name": "masterfermin02/php-data-grid-demo",
+    "description": "Demo of masterfermin02/php-data-grid, also used by its browser tests.",
+    "type": "project",
+    "license": "MIT",
+    "repositories": [
+        {"type": "path", "url": "..", "options": {"symlink": true}}
+    ],
+    "require": {
+        "php": "^8.2",
+        "ext-pdo_sqlite": "*",
+        "masterfermin02/php-data-grid": "*@dev"
+    },
+    "autoload": {
+        "psr-4": {"Demo\\": "src/"}
+    },
+    "scripts": {
+        "serve": "@php -S localhost:8081 -t public",
+        "reset": "@php -r \"@unlink('storage/shop.sqlite');\""
+    },
+    "config": {"process-timeout": 0}
+}

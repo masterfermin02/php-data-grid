@@ -1,6 +1,6 @@
 import { test as base, expect } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 export { expect };
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const demo = resolve(process.env.DEMO_DIR ?? join(root, '../../php-data-grid-demo'));
+const demo = resolve(root, '../demo');
 
 const freePort = () => new Promise((done, fail) => {
     const server = createServer().once('error', fail);
@@ -24,9 +24,10 @@ const freePort = () => new Promise((done, fail) => {
  * the real demo's data is never touched, and every test starts from the same rows.
  */
 export const test = base.extend({
-    app: [async ({}, use, worker) => {
-        if (!existsSync(join(demo, 'public/index.php'))) throw new Error(`Demo not found in ${demo}. Set DEMO_DIR.`);
+    /** Set to true for the public version of the demo, with a private copy per visitor. */
+    publicDemo: [false, { option: true, scope: 'worker' }],
 
+    app: [async ({ publicDemo }, use, worker) => {
         const dir = join(root, '.app', `${process.pid}-${worker.workerIndex}`);
         const db = join(dir, 'storage/shop.sqlite');
         const seed = join(dir, 'storage/seed.sqlite');
@@ -44,7 +45,7 @@ $loader->addPsr4('Demo\\\\', __DIR__.'/../src');
         const php = spawn('php', [
             '-d', 'display_errors=1', '-d', 'error_reporting=-1', '-d', 'html_errors=0', '-d', `session.save_path=${join(dir, 'sessions')}`,
             '-S', `127.0.0.1:${port}`, '-t', join(dir, 'public'),
-        ], { stdio: 'ignore' });
+        ], { stdio: 'ignore', env: { ...process.env, TMPDIR: dir, DEMO_PUBLIC: publicDemo ? '1' : '' } });
         const url = `http://127.0.0.1:${port}`;
 
         try {

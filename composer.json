@@ -45,7 +45,7 @@
     },
     "scripts-descriptions": {
         "demo": "Serve the SQLite demo at http://localhost:8080",
-        "e2e": "Run the browser tests in e2e/ (needs Node 22.5+ and ../php-data-grid-demo)"
+        "e2e": "Run the browser tests in e2e/ on the project in demo/ (needs Node 22.5+)"
     },
     "config": {
         "sort-packages": true,

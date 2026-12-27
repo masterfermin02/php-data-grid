@@ -1,0 +1,8 @@
+*
+!composer.json
+!src
+!resources
+!demo
+demo/vendor
+demo/composer.lock
+demo/storage/*.sqlite

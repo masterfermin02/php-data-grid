@@ -22,6 +22,7 @@ final readonly class GridView
      * @param  Closure(array<string, scalar|null>): string  $url  builds a link, given changes to the grid state
      * @param  Closure(array<string, mixed>): bool  $canEdit
      * @param  Closure(array<string, mixed>): bool  $canDelete
+     * @param  string|null  $csrfField  extra top-level field where the framework expects the token
      */
     public function __construct(
         public string $id,
@@ -45,5 +46,6 @@ final readonly class GridView
         public ?string $error,
         public string $csrfToken,
         public Labels $labels,
+        public ?string $csrfField = null,
     ) {}
 }

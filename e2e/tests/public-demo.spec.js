@@ -1,3 +1,4 @@
+import { utimesSync } from 'node:fs';
 import { expect, grid, row, test } from './app.js';
 
 test.use({ publicDemo: true });
@@ -28,4 +29,16 @@ test('a visitor\'s changes are private and can be reset', async ({ page, browser
     await find(page, 'Privado');
     await expect(row(page, 'Privado')).toHaveCount(0);
     await other.context().close();
+});
+
+test('new sample data replaces older copies', async ({ page, app }) => {
+    await page.goto('/');
+    await add(page, 'Antiguo');
+    await find(page, 'Antiguo');
+    await expect(row(page, 'Antiguo')).toHaveCount(1);
+
+    const later = new Date(Date.now() + 5_000);
+    utimesSync(app.db, later, later);
+    await find(page, 'Antiguo');
+    await expect(row(page, 'Antiguo')).toHaveCount(0);
 });

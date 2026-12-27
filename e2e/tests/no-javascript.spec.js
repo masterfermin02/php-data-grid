@@ -53,6 +53,7 @@ test('reloading after a save does not send it again', async ({ page, rows }) => 
     await page.locator('.dg-form').getByLabel('Categoría').selectOption('hogar');
     await page.locator('.dg-form').getByLabel('Precio').fill('9');
     await page.getByRole('button', { name: 'Guardar' }).click();
+    await expect(grid(page).getByRole('status')).toBeVisible(); // reloading during the redirect fails
     await page.reload();
     expect(rows("SELECT COUNT(*) AS n FROM products WHERE name = 'Una sola vez'")).toEqual([{ n: 1 }]);
 });

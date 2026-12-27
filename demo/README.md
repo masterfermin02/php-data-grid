@@ -29,10 +29,10 @@ With `DEMO_PUBLIC=1` anyone can use the demo safely. Everybody reads the same sa
 - is deleted one hour after the last change, or with the "Volver a los datos iniciales" button,
 - holds 1 MB at most. The server keeps 300 copies, and drops the oldest ones first.
 
-[`Dockerfile`](Dockerfile) builds it for any container host, and [`fly.toml`](fly.toml) has the settings for Fly.io. From the repository root:
+[`deploy.sh`](deploy.sh) prepares it on a server. On Laravel Forge, create an isolated PHP site with `/demo/public` as its web directory and this deployment script:
 
 ```bash
-docker build -f demo/Dockerfile -t php-data-grid-demo .
-docker run --rm -p 8080:8080 php-data-grid-demo   # http://localhost:8080
-fly deploy . --config demo/fly.toml --ha=false
+$CREATE_RELEASE()
+bash $FORGE_RELEASE_DIRECTORY/demo/deploy.sh
+$ACTIVATE_RELEASE()
 ```

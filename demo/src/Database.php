@@ -26,28 +26,31 @@ final class Database
         $pdo->beginTransaction();
         $pdo->exec('CREATE TABLE products (
             id INTEGER PRIMARY KEY, name TEXT NOT NULL, category TEXT, price NUMERIC,
-            active INTEGER, available_at TEXT, notes TEXT
+            active INTEGER, available_at TEXT, supplier_id INTEGER, notes TEXT
         )');
+        $pdo->exec('CREATE TABLE suppliers (id INTEGER PRIMARY KEY, store_id INTEGER NOT NULL, name TEXT NOT NULL)');
+        // The last one belongs to another store: the grid must not show or accept it.
+        $pdo->exec("INSERT INTO suppliers (store_id, name) VALUES (1, 'Hilos del Sur'), (1, 'Casa Brisa'), (1, 'Andes & Cía'), (2, 'Ajeno')");
         $pdo->exec('CREATE TABLE orders (
             id INTEGER PRIMARY KEY, store_id INTEGER NOT NULL, customer TEXT NOT NULL,
             email TEXT, status TEXT, total NUMERIC, created_at TEXT
         )');
 
-        $product = $pdo->prepare('INSERT INTO products (name, category, price, active, available_at, notes) VALUES (?, ?, ?, ?, ?, ?)');
+        $product = $pdo->prepare('INSERT INTO products (name, category, price, active, available_at, supplier_id, notes) VALUES (?, ?, ?, ?, ?, ?, ?)');
         $names = ['Café molido', 'Taza de barro', 'Camiseta', 'Cuaderno', 'Lámpara', 'Mochila'];
         $categories = ['comida', 'hogar', 'ropa', 'oficina', 'hogar', 'ropa'];
 
         for ($i = 0; $i < 48; $i++) {
             $product->execute([
                 $names[$i % 6].' '.($i + 1), $categories[$i % 6], (500 + $i * 731 % 9000) / 100,
-                $i % 4 === 0 ? 0 : 1, date('Y-m-d', strtotime('2026-01-01') + $i * 86400 * 5), null,
+                $i % 4 === 0 ? 0 : 1, date('Y-m-d', strtotime('2026-01-01') + $i * 86400 * 5), $i % 3 + 1, null,
             ]);
         }
 
         // Rows that would break a careless grid.
-        $product->execute(['<script>alert("XSS")</script>', 'hogar', 1, 1, null, 'Debe verse como texto']);
-        $product->execute(['=1+1', 'oficina', 1, 1, null, 'En el CSV debe llevar un apóstrofo delante']);
-        $product->execute(['100% algodón_orgánico', 'ropa', 25, 1, null, 'Busca % o _']);
+        $product->execute(['<script>alert("XSS")</script>', 'hogar', 1, 1, null, null, 'Debe verse como texto']);
+        $product->execute(['=1+1', 'oficina', 1, 1, null, null, 'En el CSV debe llevar un apóstrofo delante']);
+        $product->execute(['100% algodón_orgánico', 'ropa', 25, 1, null, null, 'Busca % o _']);
 
         $order = $pdo->prepare('INSERT INTO orders (store_id, customer, email, status, total, created_at) VALUES (?, ?, ?, ?, ?, ?)');
 

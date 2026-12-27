@@ -9,6 +9,7 @@ use Masterfermin02\DataGrid\Criteria;
 use Masterfermin02\DataGrid\DataSource\PdoDataSource;
 use Masterfermin02\DataGrid\Filter;
 use Masterfermin02\DataGrid\FilterOperator;
+use Masterfermin02\DataGrid\Reference;
 use PDO;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -101,6 +102,32 @@ final class PdoDataSourceTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         (new PdoDataSource($this->pdo, 'dg_people; DROP TABLE dg_people'))->count(new Criteria);
+    }
+
+    #[Test]
+    public function it_looks_up_searches_and_sorts_by_another_table(): void
+    {
+        $this->pdo->exec('DROP TABLE IF EXISTS dg_teams');
+        $this->pdo->exec('CREATE TABLE dg_teams (id INTEGER PRIMARY KEY, owner INTEGER, name VARCHAR(100), age INTEGER)');
+        $this->pdo->exec("INSERT INTO dg_teams VALUES (1, 7, 'Zorros', 1), (2, 7, 'Aves', 1), (3, 8, 'Ajenos', 1)");
+        $source = new PdoDataSource($this->pdo, 'dg_people');
+        $teams = new Reference('dg_teams', 'name', scope: ['owner' => 7]);
+
+        self::assertSame([2 => 'Aves', 1 => 'Zorros'], $source->referenceLabels($teams));
+        self::assertSame([1 => 'Zorros'], $source->referenceLabels($teams, [1, 3]));
+        self::assertSame([], $source->referenceLabels($teams, []));
+
+        $sorted = new Criteria(sort: 'team', references: ['team' => $teams]);
+        self::assertSame([3, 4, 1, 2], $this->ids($source, $sorted));
+        self::assertSame([3, 4], $this->ids($source, new Criteria('AVE', ['team'], 'team', references: ['team' => $teams])));
+        self::assertSame([], $this->ids($source, new Criteria('Ajenos', ['team'], references: ['team' => $teams])));
+        self::assertSame([2], $this->ids(
+            new PdoDataSource($this->pdo, 'dg_people', scope: ['age' => 25]),
+            new Criteria('zor', ['name', 'team'], 'team', filters: [new Filter('team', FilterOperator::Equals, '1')], references: ['team' => $teams]),
+        ));
+
+        // A table can refer to itself.
+        self::assertSame([3, 4, 1, 2], $this->ids($source, new Criteria(sort: 'team', descending: true, references: ['team' => new Reference('dg_people', 'id')])));
     }
 
     /**

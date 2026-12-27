@@ -80,6 +80,7 @@ The CSS and JS files are in `resources/` if you would rather serve them yourself
 |---|---|
 | `type(ColumnType::…)` | `Text`, `LongText`, `Number`, `Email`, `Date`, `DateTime`, `Boolean` |
 | `options([...])` | Select list; other values are rejected |
+| `references('customers', 'name')` | Show and choose a row of another table; see below |
 | `sortable()`, `searchable()` | Enable sorting or searching |
 | `filterable()` | Offer a filter: a list for options and booleans, a range for numbers and dates, or a text to look for |
 | `editable()`, `required()` | Show in the form; make mandatory |
@@ -87,7 +88,21 @@ The CSS and JS files are in `resources/` if you would rather serve them yourself
 | `format(fn ($value, $row) => …)` | Change the displayed text (escaped) |
 | `html(fn ($value, $row) => …)` | Print HTML as-is; escape user data yourself |
 
-Only editable columns can be written, whatever the request contains. Exports use the stored values, not the formatted ones.
+Only editable columns can be written, whatever the request contains. Exports use the stored values, not the formatted ones, except for `references()`.
+
+## Columns from other tables
+
+When a column stores the key of another table, `references()` shows the name instead, and lets people choose it from a list:
+
+```php
+Column::make('customer_id', 'Customer')
+    ->references('customers', 'name', scope: ['account_id' => $accountId])
+    ->sortable()->searchable()->filterable()->editable();
+```
+
+Sorting, searching and exports use the name too. Only rows in the `scope` are offered or accepted. Pass `key:` if the other table's key is not `id`. The form and the filter load the whole list, so this suits hundreds of rows rather than many thousands.
+
+It works with `PdoDataSource`. For arrays, use `options()`.
 
 ## Permissions and scope
 

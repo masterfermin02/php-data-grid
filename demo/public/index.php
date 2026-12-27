@@ -25,6 +25,8 @@ $grids = [
             Column::make('price', 'Precio')->type(ColumnType::Number)->sortable()->filterable()->editable()->required()->format($money),
             Column::make('active', 'Activo')->type(ColumnType::Boolean)->sortable()->filterable()->editable(),
             Column::make('available_at', 'Disponible')->type(ColumnType::Date)->sortable()->filterable()->editable(),
+            Column::make('supplier_id', 'Proveedor')->references('suppliers', 'name', scope: ['store_id' => 1])
+                ->sortable()->searchable()->filterable()->editable(),
             Column::make('notes', 'Notas')->type(ColumnType::LongText)->searchable()->editable()->hidden(),
         )
         ->perPage(8)->allowCreate()->allowEdit()->allowDelete()->exportable(),

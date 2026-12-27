@@ -9,6 +9,7 @@ use Generator;
 use InvalidArgumentException;
 use LogicException;
 use Masterfermin02\DataGrid\DataSource\DataSource;
+use Masterfermin02\DataGrid\DataSource\ResolvesReferences;
 use Masterfermin02\DataGrid\DataSource\WritableDataSource;
 use Masterfermin02\DataGrid\Export\Exporter;
 use Masterfermin02\DataGrid\Export\ExportFormat;
@@ -58,6 +59,9 @@ final class DataGrid
 
     private ?FilterSet $filters = null;
 
+    /** @var array<string, array<int|string, string>> every label of a reference, by column */
+    private array $references = [];
+
     private ?FormState $failedForm = null;
 
     private ?string $error = null;
@@ -85,6 +89,10 @@ final class DataGrid
         $this->columns = [];
 
         foreach ($columns as $column) {
+            if ($column->reference !== null && ! $this->source instanceof ResolvesReferences) {
+                throw new LogicException("This data source cannot look up references. Use options() for \"{$column->name}\".");
+            }
+
             $this->columns[$column->name] = $column;
         }
 
@@ -176,6 +184,7 @@ final class DataGrid
     {
         $this->request = $request ?? Request::fromGlobals();
         $this->filters = null;
+        $this->references = [];
         $this->failedForm = null;
         $this->error = null;
 
@@ -201,12 +210,18 @@ final class DataGrid
         $page = min($pages, max(1, (int) $this->param('page')));
         $criteria = $criteria->slice($this->perPage, ($page - 1) * $this->perPage);
 
+        $rows = $this->source->fetch($criteria);
+        $form = $this->failedForm ?? $this->requestedForm();
+
         return $this->renderer->render(new GridView(
             id: $this->id,
             keyName: $this->source->keyName(),
             path: $this->request->path,
-            columns: array_values($this->columns),
-            rows: $this->source->fetch($criteria),
+            columns: array_values(array_map(
+                fn (Column $c): Column => $c->filterable || ($form !== null && $c->editable) ? $this->withAllLabels($c) : $this->withLabelsFor($c, $rows),
+                $this->columns,
+            )),
+            rows: $rows,
             criteria: $criteria,
             filters: $this->filters()->values,
             page: $page,
@@ -219,7 +234,7 @@ final class DataGrid
             hasActions: $this->canEdit !== false || $this->canDelete !== false,
             canEdit: fn (array $row): bool => $this->allows($this->canEdit, $row),
             canDelete: fn (array $row): bool => $this->allows($this->canDelete, $row),
-            form: $this->failedForm ?? $this->requestedForm(),
+            form: $form,
             notice: match ($this->param('notice')) {
                 'saved' => $this->labels->saved,
                 'deleted' => $this->labels->deleted,
@@ -342,7 +357,7 @@ final class DataGrid
     private function isValid(Column $column, string $value): bool
     {
         return $column->type === ColumnType::Select
-            ? array_key_exists($value, $column->options)
+            ? array_key_exists($value, $this->withAllLabels($column)->options)
             : $column->type->accepts($value);
     }
 
@@ -408,12 +423,59 @@ final class DataGrid
         do {
             $rows = $this->source->fetch($criteria->slice(self::EXPORT_CHUNK, $offset));
 
-            foreach ($rows as $row) {
-                yield $row;
-            }
+            yield from $this->labelled($rows);
 
             $offset += self::EXPORT_CHUNK;
         } while (count($rows) === self::EXPORT_CHUNK);
+    }
+
+    /**
+     * Put the text of the other table in the place of each key.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private function labelled(array $rows): array
+    {
+        foreach ($this->columns as $name => $column) {
+            if ($column->reference === null || $column->hidden) {
+                continue;
+            }
+
+            $labels = $this->withLabelsFor($column, $rows)->options;
+
+            foreach ($rows as $i => $row) {
+                $rows[$i][$name] = $labels[self::string($row, $name)] ?? $row[$name] ?? null;
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * A column that refers to another table, turned into a plain list of options.
+     */
+    private function withAllLabels(Column $column): Column
+    {
+        return $column->reference === null || ! $this->source instanceof ResolvesReferences
+            ? $column
+            : $column->options($this->references[$column->name] ??= $this->source->referenceLabels($column->reference));
+    }
+
+    /**
+     * Like withAllLabels(), but only with what these rows need.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     */
+    private function withLabelsFor(Column $column, array $rows): Column
+    {
+        if ($column->reference === null || ! $this->source instanceof ResolvesReferences) {
+            return $column;
+        }
+
+        $keys = array_values(array_unique(array_filter(array_column($rows, $column->name), is_scalar(...))));
+
+        return $column->options($this->source->referenceLabels($column->reference, $keys));
     }
 
     private function criteria(): Criteria
@@ -429,6 +491,7 @@ final class DataGrid
             descending: $sortRequested ? $this->param('dir') === 'desc' : $this->defaultDescending,
             limit: $this->perPage,
             filters: $this->filters()->filters,
+            references: array_filter(array_map(static fn (Column $c): ?Reference => $c->reference, $this->columns)),
         );
     }
 
@@ -436,7 +499,10 @@ final class DataGrid
     {
         $state = $this->request?->query[$this->id] ?? null;
 
-        return $this->filters ??= FilterSet::fromInput($this->columns, is_array($state) ? $state['filter'] ?? null : null);
+        return $this->filters ??= FilterSet::fromInput(
+            array_map(fn (Column $c): Column => $c->filterable ? $this->withAllLabels($c) : $c, $this->columns),
+            is_array($state) ? $state['filter'] ?? null : null,
+        );
     }
 
     /**

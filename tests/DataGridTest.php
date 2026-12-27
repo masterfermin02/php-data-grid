@@ -20,17 +20,19 @@ use PHPUnit\Framework\TestCase;
 
 final class DataGridTest extends TestCase
 {
+    private PDO $pdo;
+
     private PdoDataSource $source;
 
     protected function setUp(): void
     {
-        $pdo = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-        $pdo->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT, role TEXT, born TEXT, active INTEGER, secret TEXT, points NUMERIC)');
-        $pdo->exec("INSERT INTO users VALUES
+        $this->pdo = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $this->pdo->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, email TEXT, role TEXT, born TEXT, active INTEGER, secret TEXT, points NUMERIC)');
+        $this->pdo->exec("INSERT INTO users VALUES
             (1, 'Ana', 'ana@example.com', 'admin', '1990-05-01', 1, 's1', 5),
             (2, '<script>x</script>', 'x@example.com', 'user', NULL, 0, 's2', 5),
             (3, '=1+1', 'f@example.com', 'user', NULL, 1, 's3', 5)");
-        $this->source = new PdoDataSource($pdo, 'users');
+        $this->source = new PdoDataSource($this->pdo, 'users');
     }
 
     #[Test]
@@ -237,6 +239,46 @@ final class DataGridTest extends TestCase
 
         $this->expectException(LogicException::class);
         $grid->allowEdit();
+    }
+
+    #[Test]
+    public function it_shows_exports_filters_and_chooses_rows_of_another_table(): void
+    {
+        $this->pdo->exec('CREATE TABLE teams (id INTEGER PRIMARY KEY, owner INTEGER, title TEXT)');
+        $this->pdo->exec("INSERT INTO teams VALUES (5, 1, '<b>Norte'), (6, 1, 'Sur'), (7, 2, 'Ajeno')");
+        $grid = $this->grid()->columns(
+            Column::make('name')->editable(),
+            Column::make('points', 'Team')->references('teams', 'title', scope: ['owner' => 1])->editable()->filterable(),
+        );
+        $this->pdo->exec('UPDATE users SET points = 7 WHERE id = 3');
+
+        $html = $this->render($grid);
+        self::assertStringContainsString('<td>&lt;b&gt;Norte</td>', $html);
+        self::assertStringContainsString('<td>7</td>', $html);
+        self::assertStringNotContainsString('Ajeno', $html);
+        self::assertStringContainsString('1–2 of 2', $this->render($grid, ['filter' => ['points' => ['is' => '5']]]));
+        self::assertStringContainsString('1–3 of 3', $this->render($grid, ['filter' => ['points' => ['is' => '7']]]));
+
+        $form = $this->render($grid, ['edit' => '1']);
+        self::assertStringContainsString('<option value="5" selected>&lt;b&gt;Norte</option>', $form);
+        self::assertStringNotContainsString('Ajeno', $form);
+
+        self::assertNull($this->post(['action' => 'update', 'key' => '1', 'data' => ['points' => '7']], $grid));
+        self::assertEquals(5, $this->source->find('1')['points'] ?? null);
+        self::assertNotNull($this->post(['action' => 'update', 'key' => '1', 'data' => ['points' => '6']], $grid));
+        self::assertEquals(6, $this->source->find('1')['points'] ?? null);
+
+        $json = json_decode($this->body($grid->handle(new Request(query: ['users' => ['export' => 'json']]))), true);
+        self::assertIsArray($json);
+        self::assertSame(['Sur', '<b>Norte', 7], array_column($json, 'points'));
+    }
+
+    #[Test]
+    public function arrays_cannot_refer_to_another_table(): void
+    {
+        $this->expectException(LogicException::class);
+
+        DataGrid::make('a', new ArrayDataSource([]))->columns(Column::make('team')->references('teams', 'title'));
     }
 
     #[Test]

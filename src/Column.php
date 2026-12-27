@@ -29,6 +29,7 @@ final class Column
         public readonly ?Closure $formatter = null,
         public readonly bool $rawHtml = false,
         public readonly bool $filterable = false,
+        public readonly ?Reference $reference = null,
     ) {}
 
     public static function make(string $name, ?string $label = null): self
@@ -88,7 +89,18 @@ final class Column
      */
     public function options(array $options): self
     {
-        return $this->with(['type' => ColumnType::Select, 'options' => $options]);
+        return $this->with(['type' => ColumnType::Select, 'options' => $options, 'reference' => null]);
+    }
+
+    /**
+     * The column stores the key of a row in another table: show, search, sort,
+     * export and choose that row by its label. Only rows in the scope are offered or accepted.
+     *
+     * @param  array<string, scalar|null>  $scope  fixed conditions (column => value) on the other table
+     */
+    public function references(string $table, string $label, string $key = 'id', array $scope = []): self
+    {
+        return $this->with(['type' => ColumnType::Select, 'options' => [], 'reference' => new Reference($table, $label, $key, $scope)]);
     }
 
     /**

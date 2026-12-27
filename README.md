@@ -90,6 +90,12 @@ The CSS and JS files are in `resources/` if you would rather serve them yourself
 
 Only editable columns can be written, whatever the request contains. Exports use the stored values, not the formatted ones, except for `references()`.
 
+## Filters
+
+`filterable()` columns get a control in a panel above the table. They combine with the search, and links and exports keep them.
+
+![Filters by plan, country, active and joined date, with three rows selected](docs/screenshots/filters.png)
+
 ## Columns from other tables
 
 When a column stores the key of another table, `references()` shows the name instead, and lets people choose it from a list:

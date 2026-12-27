@@ -142,7 +142,7 @@ final class HtmlRenderer implements Renderer
 
             foreach (['from' => $view->labels->from, 'to' => $view->labels->to] as $part => $label) {
                 $html .= sprintf(
-                    '<label for="%s">%s</label><input %s %s value="%s">',
+                    '<span><label for="%s">%s</label><input %s %s value="%s"></span>',
                     self::e("{$id}-{$part}"),
                     self::e($label),
                     $column->type === ColumnType::Number ? 'type="number" step="any"' : 'type="date"',

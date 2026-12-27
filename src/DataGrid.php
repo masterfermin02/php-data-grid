@@ -1,0 +1,515 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Masterfermin02\DataGrid;
+
+use Closure;
+use Generator;
+use InvalidArgumentException;
+use LogicException;
+use Masterfermin02\DataGrid\DataSource\DataSource;
+use Masterfermin02\DataGrid\DataSource\WritableDataSource;
+use Masterfermin02\DataGrid\Export\Exporter;
+use Masterfermin02\DataGrid\Export\ExportFormat;
+use Masterfermin02\DataGrid\Http\Request;
+use Masterfermin02\DataGrid\Http\Response;
+use Masterfermin02\DataGrid\Rendering\FormState;
+use Masterfermin02\DataGrid\Rendering\GridView;
+use Masterfermin02\DataGrid\Rendering\HtmlRenderer;
+use Masterfermin02\DataGrid\Rendering\Labels;
+use Masterfermin02\DataGrid\Rendering\Renderer;
+use Masterfermin02\DataGrid\Security\CsrfGuard;
+use Masterfermin02\DataGrid\Security\SessionCsrfGuard;
+use RuntimeException;
+
+final class DataGrid
+{
+    private const EXPORT_CHUNK = 500;
+
+    /** @var array<string, Column> */
+    private array $columns = [];
+
+    private int $perPage = 25;
+
+    private ?string $defaultSort = null;
+
+    private bool $defaultDescending = false;
+
+    private bool $canCreate = false;
+
+    /** @var bool|Closure(array<string, mixed>): bool */
+    private bool|Closure $canEdit = false;
+
+    /** @var bool|Closure(array<string, mixed>): bool */
+    private bool|Closure $canDelete = false;
+
+    /** @var list<ExportFormat> */
+    private array $exports = [];
+
+    private Labels $labels;
+
+    private Renderer $renderer;
+
+    private ?CsrfGuard $csrf = null;
+
+    private ?Request $request = null;
+
+    private ?FormState $failedForm = null;
+
+    private ?string $error = null;
+
+    private function __construct(private readonly string $id, private readonly DataSource $source)
+    {
+        if (preg_match('/^[A-Za-z][A-Za-z0-9_-]*$/D', $id) !== 1) {
+            throw new InvalidArgumentException("Invalid grid id: \"{$id}\".");
+        }
+
+        $this->labels = Labels::english();
+        $this->renderer = new HtmlRenderer;
+    }
+
+    /**
+     * @param  string  $id  Unique on the page; it also prefixes the grid's request parameters.
+     */
+    public static function make(string $id, DataSource $source): self
+    {
+        return new self($id, $source);
+    }
+
+    public function columns(Column ...$columns): self
+    {
+        $this->columns = [];
+
+        foreach ($columns as $column) {
+            $this->columns[$column->name] = $column;
+        }
+
+        return $this;
+    }
+
+    public function perPage(int $rows): self
+    {
+        if ($rows < 1) {
+            throw new InvalidArgumentException('perPage() needs at least 1 row.');
+        }
+
+        $this->perPage = $rows;
+
+        return $this;
+    }
+
+    public function defaultSort(string $column, bool $descending = false): self
+    {
+        $this->defaultSort = $column;
+        $this->defaultDescending = $descending;
+
+        return $this;
+    }
+
+    public function allowCreate(bool $allow = true): self
+    {
+        $this->canCreate = $allow;
+
+        return $this->requireWritable($allow);
+    }
+
+    /**
+     * @param  bool|Closure(array<string, mixed>): bool  $allow  a closure decides row by row
+     */
+    public function allowEdit(bool|Closure $allow = true): self
+    {
+        $this->canEdit = $allow;
+
+        return $this->requireWritable($allow !== false);
+    }
+
+    /**
+     * @param  bool|Closure(array<string, mixed>): bool  $allow  a closure decides row by row
+     */
+    public function allowDelete(bool|Closure $allow = true): self
+    {
+        $this->canDelete = $allow;
+
+        return $this->requireWritable($allow !== false);
+    }
+
+    /**
+     * With no arguments, every format is offered.
+     */
+    public function exportable(ExportFormat ...$formats): self
+    {
+        $this->exports = $formats === [] ? ExportFormat::cases() : array_values($formats);
+
+        return $this;
+    }
+
+    public function labels(Labels $labels): self
+    {
+        $this->labels = $labels;
+
+        return $this;
+    }
+
+    public function renderWith(Renderer $renderer): self
+    {
+        $this->renderer = $renderer;
+
+        return $this;
+    }
+
+    public function protectWith(CsrfGuard $guard): self
+    {
+        $this->csrf = $guard;
+
+        return $this;
+    }
+
+    /**
+     * Process the request. Call it before printing anything: when it returns a
+     * response (a redirect after saving, or an export), send that and stop.
+     */
+    public function handle(?Request $request = null): ?Response
+    {
+        $this->request = $request ?? Request::fromGlobals();
+        $this->failedForm = null;
+        $this->error = null;
+
+        if ($this->request->method === 'POST') {
+            return $this->handlePost();
+        }
+
+        $format = ExportFormat::tryFrom($this->param('export'));
+
+        return $format !== null && in_array($format, $this->exports, true) ? $this->export($format) : null;
+    }
+
+    public function render(): string
+    {
+        $this->request ??= Request::fromGlobals();
+
+        if ($this->isWritable()) {
+            $this->csrf ??= new SessionCsrfGuard;
+        }
+
+        $criteria = $this->criteria();
+        $total = $this->source->count($criteria);
+        $pages = max(1, (int) ceil($total / $this->perPage));
+        $page = min($pages, max(1, (int) $this->param('page')));
+        $criteria = $criteria->slice($this->perPage, ($page - 1) * $this->perPage);
+
+        return $this->renderer->render(new GridView(
+            id: $this->id,
+            keyName: $this->source->keyName(),
+            path: $this->request->path,
+            columns: array_values($this->columns),
+            rows: $this->source->fetch($criteria),
+            criteria: $criteria,
+            page: $page,
+            pages: $pages,
+            total: $total,
+            exports: $this->exports,
+            foreignQuery: array_diff_key($this->request->query, [$this->id => true]),
+            url: $this->url(...),
+            canCreate: $this->canCreate,
+            hasActions: $this->canEdit !== false || $this->canDelete !== false,
+            canEdit: fn (array $row): bool => $this->allows($this->canEdit, $row),
+            canDelete: fn (array $row): bool => $this->allows($this->canDelete, $row),
+            form: $this->failedForm ?? $this->requestedForm(),
+            notice: match ($this->param('notice')) {
+                'saved' => $this->labels->saved,
+                'deleted' => $this->labels->deleted,
+                default => null,
+            },
+            error: $this->error,
+            csrfToken: $this->csrf?->token() ?? '',
+            labels: $this->labels,
+        ));
+    }
+
+    /**
+     * The default stylesheet, ready to print in the page head.
+     */
+    public static function styles(): string
+    {
+        return '<style>'.self::asset('datagrid.css').'</style>';
+    }
+
+    /**
+     * Optional script: moves around the grid without reloading and confirms deletions.
+     */
+    public static function scripts(): string
+    {
+        return '<script>'.self::asset('datagrid.js').'</script>';
+    }
+
+    private function handlePost(): ?Response
+    {
+        $input = $this->request?->post[$this->id] ?? null;
+
+        // The form belongs to another grid, or to the page itself.
+        if (! is_array($input) || ! $this->isWritable()) {
+            return null;
+        }
+
+        $this->csrf ??= new SessionCsrfGuard;
+        $action = self::string($input, 'action');
+        $key = self::string($input, 'key');
+        $data = is_array($input['data'] ?? null) ? $input['data'] : [];
+
+        if (! $this->csrf->isValid(self::string($input, 'token'))) {
+            $this->error = $this->labels->expired;
+
+            if ($action === 'create' && $this->canCreate) {
+                $this->failedForm = new FormState(null, $this->submitted($data));
+            }
+
+            return null;
+        }
+
+        return match ($action) {
+            'create' => $this->canCreate ? $this->save(null, $data) : $this->deny(),
+            'update' => $this->isAllowedOn($this->canEdit, $key) ? $this->save($key, $data) : $this->deny(),
+            'delete' => $this->isAllowedOn($this->canDelete, $key) ? $this->delete($key) : $this->deny(),
+            default => null,
+        };
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $data
+     */
+    private function save(?string $key, array $data): ?Response
+    {
+        $submitted = $this->submitted($data);
+        $values = $errors = [];
+
+        foreach ($this->columns as $name => $column) {
+            if (! $column->editable) {
+                continue;
+            }
+
+            if (! array_key_exists($name, $submitted)) {
+                // On update, a field that was not sent keeps its value.
+                if ($key === null && $column->required) {
+                    $errors[$name] = $this->labels->required;
+                }
+
+                continue;
+            }
+
+            $value = $submitted[$name];
+
+            if ($value === '' && $column->required) {
+                $errors[$name] = $this->labels->required;
+            } elseif ($value !== '' && ! $this->isValid($column, $value)) {
+                $errors[$name] = $this->labels->invalid;
+            } else {
+                $values[$name] = $column->type->toStorage($value);
+            }
+        }
+
+        if ($errors !== [] || ($key === null && $values === [])) {
+            $this->error = $this->labels->fixErrors;
+            $this->failedForm = new FormState($key, $submitted, $errors);
+
+            return null;
+        }
+
+        $key === null ? $this->writable()->insert($values) : $this->writable()->update($key, $values);
+
+        return Response::redirect($this->url(['notice' => 'saved']));
+    }
+
+    private function delete(string $key): Response
+    {
+        $this->writable()->delete($key);
+
+        return Response::redirect($this->url(['notice' => 'deleted']));
+    }
+
+    private function deny(): null
+    {
+        $this->error = $this->labels->notAllowed;
+
+        return null;
+    }
+
+    private function isValid(Column $column, string $value): bool
+    {
+        return $column->type === ColumnType::Select
+            ? array_key_exists($value, $column->options)
+            : $column->type->accepts($value);
+    }
+
+    /**
+     * Submitted text for the editable columns; anything else is dropped.
+     *
+     * @param  array<array-key, mixed>  $data
+     * @return array<string, string>
+     */
+    private function submitted(array $data): array
+    {
+        $values = [];
+
+        foreach ($this->columns as $name => $column) {
+            if ($column->editable && is_string($data[$name] ?? null)) {
+                $values[$name] = $column->type === ColumnType::LongText ? $data[$name] : trim($data[$name]);
+            }
+        }
+
+        return $values;
+    }
+
+    private function requestedForm(): ?FormState
+    {
+        if ($this->canCreate && $this->param('new') !== '') {
+            return new FormState(null);
+        }
+
+        $key = $this->param('edit');
+        $row = $key === '' || $this->canEdit === false ? null : $this->source->find($key);
+
+        return $row !== null && $this->allows($this->canEdit, $row) ? new FormState($key, $row) : null;
+    }
+
+    private function export(ExportFormat $format): Response
+    {
+        $columns = array_values(array_filter($this->columns, static fn (Column $c): bool => ! $c->hidden));
+
+        return new Response(200, [
+            'Content-Type' => $format->contentType(),
+            'Content-Disposition' => "attachment; filename=\"{$this->id}.{$format->value}\"",
+            'X-Content-Type-Options' => 'nosniff',
+        ], function () use ($format, $columns): void {
+            $stream = fopen('php://output', 'wb');
+
+            if ($stream === false) {
+                throw new RuntimeException('The export stream could not be opened.');
+            }
+
+            (new Exporter)->write($stream, $format, $columns, $this->allRows());
+            fclose($stream);
+        });
+    }
+
+    /**
+     * @return Generator<int, array<string, mixed>>
+     */
+    private function allRows(): Generator
+    {
+        $criteria = $this->criteria();
+        $offset = 0;
+
+        do {
+            $rows = $this->source->fetch($criteria->slice(self::EXPORT_CHUNK, $offset));
+
+            foreach ($rows as $row) {
+                yield $row;
+            }
+
+            $offset += self::EXPORT_CHUNK;
+        } while (count($rows) === self::EXPORT_CHUNK);
+    }
+
+    private function criteria(): Criteria
+    {
+        $searchable = array_filter($this->columns, static fn (Column $c): bool => $c->searchable);
+        $requested = $this->columns[$this->param('sort')] ?? null;
+        $sortRequested = $requested !== null && $requested->sortable;
+
+        return new Criteria(
+            search: trim($this->param('q')),
+            searchColumns: array_keys($searchable),
+            sort: $sortRequested ? $requested->name : $this->defaultSort,
+            descending: $sortRequested ? $this->param('dir') === 'desc' : $this->defaultDescending,
+            limit: $this->perPage,
+        );
+    }
+
+    /**
+     * Link to this page with changes to the grid state. One-off parameters
+     * (open form, notice, export) are dropped unless set in $changes.
+     *
+     * @param  array<string, scalar|null>  $changes
+     */
+    private function url(array $changes = []): string
+    {
+        $state = [];
+
+        foreach (['q', 'sort', 'dir', 'page'] as $name) {
+            $state[$name] = $this->param($name);
+        }
+
+        $state = array_filter([...$state, ...$changes], static fn (mixed $v): bool => $v !== null && $v !== '');
+        $query = $this->request->query ?? [];
+        unset($query[$this->id]);
+
+        if ($state !== []) {
+            $query[$this->id] = $state;
+        }
+
+        return ($this->request->path ?? '/').($query === [] ? '' : '?'.http_build_query($query));
+    }
+
+    private function param(string $name): string
+    {
+        $state = $this->request?->query[$this->id] ?? null;
+
+        return is_array($state) ? self::string($state, $name) : '';
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $values
+     */
+    private static function string(array $values, string $name): string
+    {
+        $value = $values[$name] ?? '';
+
+        return is_scalar($value) ? (string) $value : '';
+    }
+
+    /**
+     * @param  bool|Closure(array<string, mixed>): bool  $rule
+     */
+    private function isAllowedOn(bool|Closure $rule, string $key): bool
+    {
+        $row = $rule === false || $key === '' ? null : $this->source->find($key);
+
+        return $row !== null && $this->allows($rule, $row);
+    }
+
+    /**
+     * @param  bool|Closure(array<string, mixed>): bool  $rule
+     * @param  array<string, mixed>  $row
+     */
+    private function allows(bool|Closure $rule, array $row): bool
+    {
+        return $rule instanceof Closure ? $rule($row) : $rule;
+    }
+
+    private function isWritable(): bool
+    {
+        return $this->canCreate || $this->canEdit !== false || $this->canDelete !== false;
+    }
+
+    private function requireWritable(bool $needed): self
+    {
+        if ($needed) {
+            $this->writable();
+        }
+
+        return $this;
+    }
+
+    private function writable(): WritableDataSource
+    {
+        return $this->source instanceof WritableDataSource
+            ? $this->source
+            : throw new LogicException('This data source is read-only.');
+    }
+
+    private static function asset(string $file): string
+    {
+        return (string) file_get_contents(dirname(__DIR__).'/resources/'.$file);
+    }
+}

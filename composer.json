@@ -1,0 +1,53 @@
+{
+    "name": "masterfermin02/php-data-grid",
+    "description": "A modern, secure CRUD data grid for PHP: search, sort, paginate, edit and export any PDO table or array.",
+    "type": "library",
+    "keywords": ["datagrid", "data-grid", "grid", "table", "crud", "pdo", "csv-export"],
+    "homepage": "https://github.com/masterfermin02/php-data-grid",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Fermin Perdomo",
+            "email": "masterfermin02@gmail.com",
+            "role": "Developer"
+        }
+    ],
+    "require": {
+        "php": "^8.2",
+        "ext-mbstring": "*",
+        "ext-pdo": "*"
+    },
+    "require-dev": {
+        "ext-dom": "*",
+        "ext-pdo_sqlite": "*",
+        "laravel/pint": "^1.18",
+        "phpstan/phpstan": "^2.0",
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "Masterfermin02\\DataGrid\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Masterfermin02\\DataGrid\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "analyse": "phpstan analyse",
+        "format": "pint",
+        "demo": "@php -S localhost:8080 -t examples",
+        "e2e": "npm --prefix e2e test --",
+        "check": ["pint --test", "@analyse", "@test"]
+    },
+    "scripts-descriptions": {
+        "demo": "Serve the SQLite demo at http://localhost:8080",
+        "e2e": "Run the browser tests in e2e/ (needs Node 22.5+ and ../php-data-grid-demo)"
+    },
+    "config": {
+        "sort-packages": true,
+        "process-timeout": 0
+    }
+}

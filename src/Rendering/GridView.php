@@ -1,0 +1,49 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Masterfermin02\DataGrid\Rendering;
+
+use Closure;
+use Masterfermin02\DataGrid\Column;
+use Masterfermin02\DataGrid\Criteria;
+use Masterfermin02\DataGrid\Export\ExportFormat;
+
+/**
+ * Everything a renderer needs to draw the grid.
+ */
+final readonly class GridView
+{
+    /**
+     * @param  list<Column>  $columns
+     * @param  list<array<string, mixed>>  $rows
+     * @param  list<ExportFormat>  $exports
+     * @param  array<array-key, mixed>  $foreignQuery  query parameters that belong to the rest of the page
+     * @param  Closure(array<string, scalar|null>): string  $url  builds a link, given changes to the grid state
+     * @param  Closure(array<string, mixed>): bool  $canEdit
+     * @param  Closure(array<string, mixed>): bool  $canDelete
+     */
+    public function __construct(
+        public string $id,
+        public string $keyName,
+        public string $path,
+        public array $columns,
+        public array $rows,
+        public Criteria $criteria,
+        public int $page,
+        public int $pages,
+        public int $total,
+        public array $exports,
+        public array $foreignQuery,
+        public Closure $url,
+        public bool $canCreate,
+        public bool $hasActions,
+        public Closure $canEdit,
+        public Closure $canDelete,
+        public ?FormState $form,
+        public ?string $notice,
+        public ?string $error,
+        public string $csrfToken,
+        public Labels $labels,
+    ) {}
+}

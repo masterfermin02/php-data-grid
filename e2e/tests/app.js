@@ -1,6 +1,6 @@
 import { test as base, expect } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 export { expect };
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const demo = resolve(process.env.DEMO_DIR ?? join(root, '../../php-data-grid-demo'));
+const demo = resolve(root, '../demo');
 
 const freePort = () => new Promise((done, fail) => {
     const server = createServer().once('error', fail);
@@ -25,8 +25,6 @@ const freePort = () => new Promise((done, fail) => {
  */
 export const test = base.extend({
     app: [async ({}, use, worker) => {
-        if (!existsSync(join(demo, 'public/index.php'))) throw new Error(`Demo not found in ${demo}. Set DEMO_DIR.`);
-
         const dir = join(root, '.app', `${process.pid}-${worker.workerIndex}`);
         const db = join(dir, 'storage/shop.sqlite');
         const seed = join(dir, 'storage/seed.sqlite');

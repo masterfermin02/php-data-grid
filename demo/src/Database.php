@@ -27,10 +27,13 @@ final class Database
 
     public static function open(string $file, bool $readOnly = false): PDO
     {
-        return new PDO('sqlite:'.$file, options: [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::SQLITE_ATTR_OPEN_FLAGS => $readOnly ? PDO::SQLITE_OPEN_READONLY : PDO::SQLITE_OPEN_READWRITE | PDO::SQLITE_OPEN_CREATE,
-        ]);
+        $pdo = new PDO('sqlite:'.$file, options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+
+        if ($readOnly) {
+            $pdo->exec('PRAGMA query_only = ON');
+        }
+
+        return $pdo;
     }
 
     private static function seed(PDO $pdo): void

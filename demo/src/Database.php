@@ -10,15 +10,27 @@ final class Database
 {
     public static function connect(): PDO
     {
-        $file = dirname(__DIR__).'/storage/'.basename(getenv('DEMO_DB') ?: 'shop.sqlite');
-        $isNew = ! is_file($file);
-        $pdo = new PDO('sqlite:'.$file, options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $isNew = ! is_file(self::file());
+        $pdo = self::open(self::file());
 
         if ($isNew) {
             self::seed($pdo);
         }
 
         return $pdo;
+    }
+
+    public static function file(): string
+    {
+        return dirname(__DIR__).'/storage/'.basename(getenv('DEMO_DB') ?: 'shop.sqlite');
+    }
+
+    public static function open(string $file, bool $readOnly = false): PDO
+    {
+        return new PDO('sqlite:'.$file, options: [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::SQLITE_ATTR_OPEN_FLAGS => $readOnly ? PDO::SQLITE_OPEN_READONLY : PDO::SQLITE_OPEN_READWRITE | PDO::SQLITE_OPEN_CREATE,
+        ]);
     }
 
     private static function seed(PDO $pdo): void

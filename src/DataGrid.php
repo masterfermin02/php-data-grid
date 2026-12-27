@@ -20,6 +20,7 @@ use Masterfermin02\DataGrid\Rendering\HtmlRenderer;
 use Masterfermin02\DataGrid\Rendering\Labels;
 use Masterfermin02\DataGrid\Rendering\Renderer;
 use Masterfermin02\DataGrid\Security\CsrfGuard;
+use Masterfermin02\DataGrid\Security\NamedCsrfGuard;
 use Masterfermin02\DataGrid\Security\SessionCsrfGuard;
 use RuntimeException;
 
@@ -188,9 +189,8 @@ final class DataGrid
     {
         $this->request ??= Request::fromGlobals();
 
-        if ($this->isWritable()) {
-            $this->csrf ??= new SessionCsrfGuard;
-        }
+        // A read-only grid has no forms to protect, so it needs no session.
+        $csrf = $this->isWritable() ? $this->csrf ??= new SessionCsrfGuard : null;
 
         $criteria = $this->criteria();
         $total = $this->source->count($criteria);
@@ -222,8 +222,9 @@ final class DataGrid
                 default => null,
             },
             error: $this->error,
-            csrfToken: $this->csrf?->token() ?? '',
+            csrfToken: $csrf?->token() ?? '',
             labels: $this->labels,
+            csrfField: $csrf instanceof NamedCsrfGuard ? $csrf->fieldName() : null,
         ));
     }
 

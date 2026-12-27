@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-The demo is part of the repository, and the browser tests run on GitHub. Tested on PHP 8.5.
+- Laravel: return a `GridPage` from a route to use the grid with Laravel's request, CSRF token and responses.
+- `NamedCsrfGuard`, for other frameworks that check the CSRF token themselves.
+- The demo is part of the repository, and the browser tests run on GitHub. Tested on PHP 8.5.
 
 ## 0.1.0 - 2026-12-26
 

@@ -23,6 +23,7 @@ final class Visitor
     {
         self::explainFullCopy();
         self::sendHeaders();
+        session_cache_limiter(''); // sendHeaders() already says how to cache
         session_start();
 
         $known = $_SESSION !== [];
@@ -59,6 +60,7 @@ final class Visitor
     {
         header_remove('X-Powered-By');
         header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: private, no-store, no-transform'); // no-transform: Cloudflare would hide the sample emails
         header('X-Robots-Tag: noindex, nofollow');
         header('Referrer-Policy: strict-origin-when-cross-origin');
         header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");

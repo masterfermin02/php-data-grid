@@ -42,3 +42,8 @@ test('new sample data replaces older copies', async ({ page, app }) => {
     await find(page, 'Antiguo');
     await expect(row(page, 'Antiguo')).toHaveCount(0);
 });
+
+test('proxies must not store or rewrite the page', async ({ request }) => {
+    const response = await request.get('/');
+    expect(response.headers()['cache-control']).toBe('private, no-store, no-transform');
+});

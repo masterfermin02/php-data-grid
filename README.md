@@ -2,6 +2,8 @@
 
 Search, sort, paginate, edit and export a database table from a few lines of PHP. No framework, no jQuery and no JavaScript build step.
 
+**[Try the live demo](https://php-data-grid.fperdomo.dev)** (in Spanish). You get your own copy of the data, so change anything.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/grid-dark.png">
   <img src="docs/screenshots/grid-light.png" alt="A customers table with search, export and add buttons, sortable columns, edit and delete buttons on each row, and page numbers">
@@ -190,6 +192,8 @@ $grid->protectWith($yourGuard)->handle(new Request($method, $path, $query, $post
 Implement `DataSource` (or `WritableDataSource`) for other storage, and `Renderer` for your own markup.
 
 ## Demo
+
+Online at [php-data-grid.fperdomo.dev](https://php-data-grid.fperdomo.dev), or on your computer:
 
 ```bash
 composer install

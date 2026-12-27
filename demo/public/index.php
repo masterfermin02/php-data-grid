@@ -13,7 +13,7 @@ use Masterfermin02\DataGrid\Rendering\Labels;
 
 require __DIR__.'/../vendor/autoload.php';
 
-$isPublic = (bool) getenv('DEMO_PUBLIC');
+$isPublic = getenv('DEMO_PUBLIC') || is_file(__DIR__.'/../storage/public');
 $pdo = $isPublic ? Visitor::connect() : Database::connect();
 $money = fn (mixed $value): string => '$'.number_format((float) $value, 2);
 

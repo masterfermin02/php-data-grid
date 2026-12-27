@@ -16,7 +16,7 @@ test.describe('With JavaScript', () => {
         expect(requests.filter((url) => !url.startsWith(app.url))).toEqual([]);
         expect(await page.evaluate(() => 'jQuery' in window || '$' in window)).toBe(false);
 
-        const buttons = page.locator('.dg :is(button, .dg-button)');
+        const buttons = page.locator('.dg :is(button, .dg-button):visible');
         expect(await buttons.count()).toBeGreaterThan(10);
         await expect(page.locator('.dg :is(button, .dg-button) :is(svg, img, i)')).toHaveCount(0);
         for (const text of await buttons.allInnerTexts()) expect(text).toMatch(/^[\p{L}][\p{L} ]+$/u);
@@ -93,12 +93,12 @@ test.describe('With JavaScript', () => {
 
     test('creates a record without reloading and shows the notice once', async ({ page, rows }) => {
         await grid(page).getByRole('link', { name: 'Agregar' }).click();
-        await expect(page.getByLabel('Nombre')).toBeFocused();
-        await page.getByLabel('Nombre').fill('Ñame & "yuca"');
-        await page.getByLabel('Categoría').selectOption('comida');
-        await page.getByLabel('Precio').fill('12.5');
-        await page.getByLabel('Activo').check();
-        await page.getByLabel('Disponible').fill('2026-12-31');
+        await expect(page.locator('.dg-form').getByLabel('Nombre')).toBeFocused();
+        await page.locator('.dg-form').getByLabel('Nombre').fill('Ñame & "yuca"');
+        await page.locator('.dg-form').getByLabel('Categoría').selectOption('comida');
+        await page.locator('.dg-form').getByLabel('Precio').fill('12.5');
+        await page.locator('.dg-form').getByLabel('Activo').check();
+        await page.locator('.dg-form').getByLabel('Disponible').fill('2026-12-31');
         await page.getByRole('button', { name: 'Guardar' }).click();
 
         await expect(grid(page).getByRole('status')).toHaveText('Cambios guardados.');
@@ -113,23 +113,23 @@ test.describe('With JavaScript', () => {
 
     test('a validation error keeps the input and marks the field', async ({ page, rows }) => {
         await grid(page).getByRole('link', { name: 'Agregar' }).click();
-        await page.getByLabel('Nombre').fill('Incompleto');
-        await page.getByLabel('Precio').fill('3');
+        await page.locator('.dg-form').getByLabel('Nombre').fill('Incompleto');
+        await page.locator('.dg-form').getByLabel('Precio').fill('3');
         await page.locator('.dg-form').evaluate((form) => { form.noValidate = true; });
         await page.getByRole('button', { name: 'Guardar' }).click();
 
         await expect(grid(page).getByRole('alert')).toHaveText('Revisa los campos marcados.');
-        await expect(page.getByLabel('Categoría')).toBeFocused();
-        await expect(page.getByLabel('Categoría')).toHaveAccessibleDescription('Este campo es obligatorio.');
-        await expect(page.getByLabel('Nombre')).toHaveValue('Incompleto');
+        await expect(page.locator('.dg-form').getByLabel('Categoría')).toBeFocused();
+        await expect(page.locator('.dg-form').getByLabel('Categoría')).toHaveAccessibleDescription('Este campo es obligatorio.');
+        await expect(page.locator('.dg-form').getByLabel('Nombre')).toHaveValue('Incompleto');
         expect(rows('SELECT * FROM products WHERE id > 51')).toEqual([]);
     });
 
     test('edits a record and returns to the same page', async ({ page, rows }) => {
         await grid(page).getByRole('link', { name: '2', exact: true }).click();
         await row(page, 'Cuaderno 10').getByRole('link', { name: 'Editar' }).click();
-        await expect(page.getByLabel('Nombre')).toHaveValue('Cuaderno 10');
-        await page.getByLabel('Nombre').fill('Cuaderno nuevo');
+        await expect(page.locator('.dg-form').getByLabel('Nombre')).toHaveValue('Cuaderno 10');
+        await page.locator('.dg-form').getByLabel('Nombre').fill('Cuaderno nuevo');
         await page.getByRole('button', { name: 'Guardar' }).click();
         await expect(row(page, 'Cuaderno nuevo')).toBeVisible();
         await expect(page.locator('.dg-form')).toHaveCount(0);
@@ -139,7 +139,7 @@ test.describe('With JavaScript', () => {
 
     test('cancel closes the form without saving', async ({ page, rows }) => {
         await row(page, 'Café molido 1').first().getByRole('link', { name: 'Editar' }).click();
-        await page.getByLabel('Nombre').fill('No guardar');
+        await page.locator('.dg-form').getByLabel('Nombre').fill('No guardar');
         await grid(page).getByRole('link', { name: 'Cancelar' }).click();
         await expect(page.locator('.dg-form')).toHaveCount(0);
         expect(rows('SELECT name FROM products WHERE id = 1')).toEqual([{ name: 'Café molido 1' }]);
@@ -169,9 +169,9 @@ test.describe('With JavaScript', () => {
 
     test('a double click on save creates one record', async ({ page, rows }) => {
         await grid(page).getByRole('link', { name: 'Agregar' }).click();
-        await page.getByLabel('Nombre').fill('Una vez');
-        await page.getByLabel('Categoría').selectOption('ropa');
-        await page.getByLabel('Precio').fill('1');
+        await page.locator('.dg-form').getByLabel('Nombre').fill('Una vez');
+        await page.locator('.dg-form').getByLabel('Categoría').selectOption('ropa');
+        await page.locator('.dg-form').getByLabel('Precio').fill('1');
         await page.getByRole('button', { name: 'Guardar' }).dblclick();
         await expect(grid(page).getByRole('status')).toBeVisible();
         expect(rows("SELECT COUNT(*) AS n FROM products WHERE name = 'Una vez'")).toEqual([{ n: 1 }]);
@@ -179,25 +179,25 @@ test.describe('With JavaScript', () => {
 
     test('a network failure while saving is reported and keeps the input', async ({ page }) => {
         await grid(page).getByRole('link', { name: 'Agregar' }).click();
-        await page.getByLabel('Nombre').fill('Sin red');
-        await page.getByLabel('Categoría').selectOption('ropa');
-        await page.getByLabel('Precio').fill('1');
+        await page.locator('.dg-form').getByLabel('Nombre').fill('Sin red');
+        await page.locator('.dg-form').getByLabel('Categoría').selectOption('ropa');
+        await page.locator('.dg-form').getByLabel('Precio').fill('1');
         await page.route('**/*', (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()));
         await page.getByRole('button', { name: 'Guardar' }).click();
         await expect(grid(page).getByRole('alert')).toContainText('No pudimos confirmar el cambio.');
-        await expect(page.getByLabel('Nombre')).toHaveValue('Sin red');
+        await expect(page.locator('.dg-form').getByLabel('Nombre')).toHaveValue('Sin red');
         await expect(grid(page)).not.toHaveAttribute('aria-busy', 'true');
     });
 
     test('an expired session is reported, keeps the input and allows a retry', async ({ page, context, rows }) => {
         await grid(page).getByRole('link', { name: 'Agregar' }).click();
-        await page.getByLabel('Nombre').fill('Tras expirar');
-        await page.getByLabel('Categoría').selectOption('ropa');
-        await page.getByLabel('Precio').fill('1');
+        await page.locator('.dg-form').getByLabel('Nombre').fill('Tras expirar');
+        await page.locator('.dg-form').getByLabel('Categoría').selectOption('ropa');
+        await page.locator('.dg-form').getByLabel('Precio').fill('1');
         await context.clearCookies();
         await page.getByRole('button', { name: 'Guardar' }).click();
         await expect(grid(page).getByRole('alert')).toHaveText('El formulario expiró. Inténtalo de nuevo.');
-        await expect(page.getByLabel('Nombre')).toHaveValue('Tras expirar');
+        await expect(page.locator('.dg-form').getByLabel('Nombre')).toHaveValue('Tras expirar');
         await page.getByRole('button', { name: 'Guardar' }).click();
         await expect(grid(page).getByRole('status')).toBeVisible();
         expect(rows("SELECT COUNT(*) AS n FROM products WHERE name = 'Tras expirar'")).toEqual([{ n: 1 }]);

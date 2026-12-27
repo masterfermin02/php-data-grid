@@ -22,14 +22,16 @@ $grids = [
         ->columns(
             Column::make('id', 'ID')->type(ColumnType::Number)->sortable(),
             Column::make('name', 'Nombre')->sortable()->searchable()->editable()->required(),
-            Column::make('category', 'Categoría')->sortable()->editable()->required()
+            Column::make('category', 'Categoría')->sortable()->filterable()->editable()->required()
                 ->options(['comida' => 'Comida', 'hogar' => 'Hogar', 'ropa' => 'Ropa', 'oficina' => 'Oficina']),
-            Column::make('price', 'Precio')->type(ColumnType::Number)->sortable()->editable()->required()->format($money),
-            Column::make('active', 'Activo')->type(ColumnType::Boolean)->sortable()->editable(),
-            Column::make('available_at', 'Disponible')->type(ColumnType::Date)->sortable()->editable(),
+            Column::make('price', 'Precio')->type(ColumnType::Number)->sortable()->filterable()->editable()->required()->format($money),
+            Column::make('active', 'Activo')->type(ColumnType::Boolean)->sortable()->filterable()->editable(),
+            Column::make('available_at', 'Disponible')->type(ColumnType::Date)->sortable()->filterable()->editable(),
+            Column::make('supplier_id', 'Proveedor')->references('suppliers', 'name', scope: ['store_id' => 1])
+                ->sortable()->searchable()->filterable()->editable(),
             Column::make('notes', 'Notas')->type(ColumnType::LongText)->searchable()->editable()->hidden(),
         )
-        ->perPage(8)->allowCreate()->allowEdit()->allowDelete()->exportable(),
+        ->perPage(8)->allowCreate()->allowEdit()->allowDelete()->exportable()->selectable(),
 
     'Pedidos de la tienda 1: solo se editan y eliminan los borradores' => DataGrid::make('orders', new PdoDataSource($pdo, 'orders', scope: ['store_id' => 1]))
         ->columns(
@@ -43,7 +45,7 @@ $grids = [
         )
         ->perPage(8)->defaultSort('created_at', descending: true)
         ->allowEdit(fn (array $row): bool => $row['status'] === 'draft')
-        ->allowDelete(fn (array $row): bool => $row['status'] === 'draft'),
+        ->allowDelete(fn (array $row): bool => $row['status'] === 'draft')->selectable(),
 
     'Extensiones de PHP: datos de un array, solo lectura' => DataGrid::make('extensions', new ArrayDataSource(array_map(
         fn (string $name): array => ['name' => $name, 'version' => phpversion($name) ?: ''],
@@ -51,7 +53,7 @@ $grids = [
     ), 'name'))
         ->columns(
             Column::make('name', 'Extensión')->sortable()->searchable(),
-            Column::make('version', 'Versión'),
+            Column::make('version', 'Versión')->filterable(),
         )
         ->perPage(8)->defaultSort('name'),
 ];

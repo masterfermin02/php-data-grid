@@ -35,6 +35,21 @@ final readonly class Labels
         public string $notAllowed = 'You cannot do that with this record.',
         public string $fixErrors = 'Please check the highlighted fields.',
         public string $failed = 'We could not confirm the change. Reload the page to check before trying again.',
+        public string $filters = 'Filters',
+        public string $applyFilters = 'Apply filters',
+        public string $clearFilters = 'Clear filters',
+        public string $all = 'All',
+        public string $from = 'From',
+        public string $to = 'To',
+        public string $select = 'Select',
+        public string $selectAll = 'Select all the rows on this page',
+        public string $selected = 'Selected: %d',
+        public string $deleteSelected = 'Delete selected',
+        public string $exportSelected = 'Export selected to %s',
+        public string $confirmDeleteSelected = 'Delete the selected records (%d)? This cannot be undone.',
+        public string $noSelection = 'Select at least one record.',
+        public string $deletedMany = 'Records deleted: %d.',
+        public string $notDeleted = 'Could not be deleted: %d.',
     ) {}
 
     public static function english(): self
@@ -70,6 +85,21 @@ final readonly class Labels
             notAllowed: 'No puedes hacer eso con este registro.',
             fixErrors: 'Revisa los campos marcados.',
             failed: 'No pudimos confirmar el cambio. Recarga la página para comprobarlo antes de intentarlo de nuevo.',
+            filters: 'Filtros',
+            applyFilters: 'Aplicar filtros',
+            clearFilters: 'Quitar filtros',
+            all: 'Todos',
+            from: 'Desde',
+            to: 'Hasta',
+            select: 'Seleccionar',
+            selectAll: 'Seleccionar todas las filas de esta página',
+            selected: 'Seleccionados: %d',
+            deleteSelected: 'Eliminar seleccionados',
+            exportSelected: 'Exportar seleccionados a %s',
+            confirmDeleteSelected: '¿Eliminar los registros seleccionados (%d)? No se puede deshacer.',
+            noSelection: 'Selecciona al menos un registro.',
+            deletedMany: 'Registros eliminados: %d.',
+            notDeleted: 'No se pudieron eliminar: %d.',
         );
     }
 }

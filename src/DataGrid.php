@@ -9,6 +9,8 @@ use Generator;
 use InvalidArgumentException;
 use LogicException;
 use Masterfermin02\DataGrid\DataSource\DataSource;
+use Masterfermin02\DataGrid\DataSource\ResolvesReferences;
+use Masterfermin02\DataGrid\DataSource\Transactional;
 use Masterfermin02\DataGrid\DataSource\WritableDataSource;
 use Masterfermin02\DataGrid\Export\Exporter;
 use Masterfermin02\DataGrid\Export\ExportFormat;
@@ -48,6 +50,8 @@ final class DataGrid
     /** @var list<ExportFormat> */
     private array $exports = [];
 
+    private bool $selectable = false;
+
     private Labels $labels;
 
     private Renderer $renderer;
@@ -55,6 +59,11 @@ final class DataGrid
     private ?CsrfGuard $csrf = null;
 
     private ?Request $request = null;
+
+    private ?FilterSet $filters = null;
+
+    /** @var array<string, array<int|string, string>> every label of a reference, by column */
+    private array $references = [];
 
     private ?FormState $failedForm = null;
 
@@ -83,6 +92,10 @@ final class DataGrid
         $this->columns = [];
 
         foreach ($columns as $column) {
+            if ($column->reference !== null && ! $this->source instanceof ResolvesReferences) {
+                throw new LogicException("This data source cannot look up references. Use options() for \"{$column->name}\".");
+            }
+
             $this->columns[$column->name] = $column;
         }
 
@@ -145,6 +158,17 @@ final class DataGrid
         return $this;
     }
 
+    /**
+     * Let people tick several rows, to delete or export them together. It offers
+     * what allowDelete() and exportable() allow, and their rules hold for each row.
+     */
+    public function selectable(bool $selectable = true): self
+    {
+        $this->selectable = $selectable;
+
+        return $this;
+    }
+
     public function labels(Labels $labels): self
     {
         $this->labels = $labels;
@@ -173,6 +197,8 @@ final class DataGrid
     public function handle(?Request $request = null): ?Response
     {
         $this->request = $request ?? Request::fromGlobals();
+        $this->filters = null;
+        $this->references = [];
         $this->failedForm = null;
         $this->error = null;
 
@@ -182,7 +208,7 @@ final class DataGrid
 
         $format = ExportFormat::tryFrom($this->param('export'));
 
-        return $format !== null && in_array($format, $this->exports, true) ? $this->export($format) : null;
+        return $format !== null && in_array($format, $this->exports, true) ? $this->export($format, $this->allRows()) : null;
     }
 
     public function render(): string
@@ -190,7 +216,7 @@ final class DataGrid
         $this->request ??= Request::fromGlobals();
 
         // A read-only grid has no forms to protect, so it needs no session.
-        $csrf = $this->isWritable() ? $this->csrf ??= new SessionCsrfGuard : null;
+        $csrf = $this->acceptsForms() ? $this->csrf ??= new SessionCsrfGuard : null;
 
         $criteria = $this->criteria();
         $total = $this->source->count($criteria);
@@ -198,13 +224,20 @@ final class DataGrid
         $page = min($pages, max(1, (int) $this->param('page')));
         $criteria = $criteria->slice($this->perPage, ($page - 1) * $this->perPage);
 
+        $rows = $this->source->fetch($criteria);
+        $form = $this->failedForm ?? $this->requestedForm();
+
         return $this->renderer->render(new GridView(
             id: $this->id,
             keyName: $this->source->keyName(),
             path: $this->request->path,
-            columns: array_values($this->columns),
-            rows: $this->source->fetch($criteria),
+            columns: array_values(array_map(
+                fn (Column $c): Column => $c->filterable || ($form !== null && $c->editable) ? $this->withAllLabels($c) : $this->withLabelsFor($c, $rows),
+                $this->columns,
+            )),
+            rows: $rows,
             criteria: $criteria,
+            filters: $this->filters()->values,
             page: $page,
             pages: $pages,
             total: $total,
@@ -215,15 +248,13 @@ final class DataGrid
             hasActions: $this->canEdit !== false || $this->canDelete !== false,
             canEdit: fn (array $row): bool => $this->allows($this->canEdit, $row),
             canDelete: fn (array $row): bool => $this->allows($this->canDelete, $row),
-            form: $this->failedForm ?? $this->requestedForm(),
-            notice: match ($this->param('notice')) {
-                'saved' => $this->labels->saved,
-                'deleted' => $this->labels->deleted,
-                default => null,
-            },
+            form: $form,
+            notice: $this->notice(),
             error: $this->error,
             csrfToken: $csrf?->token() ?? '',
             labels: $this->labels,
+            selectable: $this->selectable && ($this->exports !== [] || $this->canDelete !== false),
+            hasDelete: $this->canDelete !== false,
             csrfField: $csrf instanceof NamedCsrfGuard ? $csrf->fieldName() : null,
         ));
     }
@@ -249,7 +280,7 @@ final class DataGrid
         $input = $this->request?->post[$this->id] ?? null;
 
         // The form belongs to another grid, or to the page itself.
-        if (! is_array($input) || ! $this->isWritable()) {
+        if (! is_array($input) || ! $this->acceptsForms()) {
             return null;
         }
 
@@ -272,6 +303,68 @@ final class DataGrid
             'create' => $this->canCreate ? $this->save(null, $data) : $this->deny(),
             'update' => $this->isAllowedOn($this->canEdit, $key) ? $this->save($key, $data) : $this->deny(),
             'delete' => $this->isAllowedOn($this->canDelete, $key) ? $this->delete($key) : $this->deny(),
+            'delete-selected', 'export-csv', 'export-json' => $this->selectable ? $this->handleSelection($action, $input['keys'] ?? null) : $this->deny(),
+            default => null,
+        };
+    }
+
+    private function handleSelection(string $action, mixed $input): ?Response
+    {
+        $keys = array_values(array_unique(array_filter(is_array($input) ? $input : [], static fn (mixed $key): bool => is_string($key) && $key !== '')));
+
+        if ($keys === []) {
+            $this->error = $this->labels->noSelection;
+
+            return null;
+        }
+
+        if ($action === 'delete-selected') {
+            return $this->deleteSelected($keys);
+        }
+
+        $format = ExportFormat::from(substr($action, strlen('export-')));
+
+        return in_array($format, $this->exports, true)
+            ? $this->export($format, $this->labelled(array_values(array_filter(array_map($this->source->find(...), $keys)))))
+            : $this->deny();
+    }
+
+    /**
+     * Rows that may not be deleted are left alone and counted in the notice.
+     *
+     * @param  list<string>  $keys
+     */
+    private function deleteSelected(array $keys): ?Response
+    {
+        $deleted = 0;
+        $delete = function () use ($keys, &$deleted): void {
+            foreach ($keys as $key) {
+                if ($this->isAllowedOn($this->canDelete, $key)) {
+                    $this->writable()->delete($key);
+                    $deleted++;
+                }
+            }
+        };
+
+        $this->source instanceof Transactional ? $this->source->transaction($delete) : $delete();
+
+        return $deleted === 0
+            ? $this->deny()
+            : Response::redirect($this->url(['notice' => "deleted-{$deleted}-".(count($keys) - $deleted)]));
+    }
+
+    private function notice(): ?string
+    {
+        $notice = $this->param('notice');
+
+        if (preg_match('/^deleted-(\d{1,6})-(\d{1,6})$/D', $notice, $counts) === 1) {
+            return sprintf($this->labels->deletedMany, $counts[1])
+                .((int) $counts[2] > 0 ? ' '.sprintf($this->labels->notDeleted, $counts[2]) : '');
+        }
+
+        return match ($notice) {
+            'saved' => $this->labels->saved,
+            'deleted' => $this->labels->deleted,
             default => null,
         };
     }
@@ -338,7 +431,7 @@ final class DataGrid
     private function isValid(Column $column, string $value): bool
     {
         return $column->type === ColumnType::Select
-            ? array_key_exists($value, $column->options)
+            ? array_key_exists($value, $this->withAllLabels($column)->options)
             : $column->type->accepts($value);
     }
 
@@ -373,7 +466,10 @@ final class DataGrid
         return $row !== null && $this->allows($this->canEdit, $row) ? new FormState($key, $row) : null;
     }
 
-    private function export(ExportFormat $format): Response
+    /**
+     * @param  iterable<array<string, mixed>>  $rows
+     */
+    private function export(ExportFormat $format, iterable $rows): Response
     {
         $columns = array_values(array_filter($this->columns, static fn (Column $c): bool => ! $c->hidden));
 
@@ -381,14 +477,14 @@ final class DataGrid
             'Content-Type' => $format->contentType(),
             'Content-Disposition' => "attachment; filename=\"{$this->id}.{$format->value}\"",
             'X-Content-Type-Options' => 'nosniff',
-        ], function () use ($format, $columns): void {
+        ], function () use ($format, $columns, $rows): void {
             $stream = fopen('php://output', 'wb');
 
             if ($stream === false) {
                 throw new RuntimeException('The export stream could not be opened.');
             }
 
-            (new Exporter)->write($stream, $format, $columns, $this->allRows());
+            (new Exporter)->write($stream, $format, $columns, $rows);
             fclose($stream);
         });
     }
@@ -404,12 +500,59 @@ final class DataGrid
         do {
             $rows = $this->source->fetch($criteria->slice(self::EXPORT_CHUNK, $offset));
 
-            foreach ($rows as $row) {
-                yield $row;
-            }
+            yield from $this->labelled($rows);
 
             $offset += self::EXPORT_CHUNK;
         } while (count($rows) === self::EXPORT_CHUNK);
+    }
+
+    /**
+     * Put the text of the other table in the place of each key.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private function labelled(array $rows): array
+    {
+        foreach ($this->columns as $name => $column) {
+            if ($column->reference === null || $column->hidden) {
+                continue;
+            }
+
+            $labels = $this->withLabelsFor($column, $rows)->options;
+
+            foreach ($rows as $i => $row) {
+                $rows[$i][$name] = $labels[self::string($row, $name)] ?? $row[$name] ?? null;
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * A column that refers to another table, turned into a plain list of options.
+     */
+    private function withAllLabels(Column $column): Column
+    {
+        return $column->reference === null || ! $this->source instanceof ResolvesReferences
+            ? $column
+            : $column->options($this->references[$column->name] ??= $this->source->referenceLabels($column->reference));
+    }
+
+    /**
+     * Like withAllLabels(), but only with what these rows need.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     */
+    private function withLabelsFor(Column $column, array $rows): Column
+    {
+        if ($column->reference === null || ! $this->source instanceof ResolvesReferences) {
+            return $column;
+        }
+
+        $keys = array_values(array_unique(array_filter(array_column($rows, $column->name), is_scalar(...))));
+
+        return $column->options($this->source->referenceLabels($column->reference, $keys));
     }
 
     private function criteria(): Criteria
@@ -424,6 +567,18 @@ final class DataGrid
             sort: $sortRequested ? $requested->name : $this->defaultSort,
             descending: $sortRequested ? $this->param('dir') === 'desc' : $this->defaultDescending,
             limit: $this->perPage,
+            filters: $this->filters()->filters,
+            references: array_filter(array_map(static fn (Column $c): ?Reference => $c->reference, $this->columns)),
+        );
+    }
+
+    private function filters(): FilterSet
+    {
+        $state = $this->request?->query[$this->id] ?? null;
+
+        return $this->filters ??= FilterSet::fromInput(
+            array_map(fn (Column $c): Column => $c->filterable ? $this->withAllLabels($c) : $c, $this->columns),
+            is_array($state) ? $state['filter'] ?? null : null,
         );
     }
 
@@ -431,17 +586,17 @@ final class DataGrid
      * Link to this page with changes to the grid state. One-off parameters
      * (open form, notice, export) are dropped unless set in $changes.
      *
-     * @param  array<string, scalar|null>  $changes
+     * @param  array<string, scalar|array<string, mixed>|null>  $changes
      */
     private function url(array $changes = []): string
     {
-        $state = [];
+        $state = ['filter' => $this->filters()->values];
 
         foreach (['q', 'sort', 'dir', 'page'] as $name) {
             $state[$name] = $this->param($name);
         }
 
-        $state = array_filter([...$state, ...$changes], static fn (mixed $v): bool => $v !== null && $v !== '');
+        $state = array_filter([...$state, ...$changes], static fn (mixed $v): bool => $v !== null && $v !== '' && $v !== []);
         $query = $this->request->query ?? [];
         unset($query[$this->id]);
 
@@ -486,6 +641,11 @@ final class DataGrid
     private function allows(bool|Closure $rule, array $row): bool
     {
         return $rule instanceof Closure ? $rule($row) : $rule;
+    }
+
+    private function acceptsForms(): bool
+    {
+        return $this->isWritable() || $this->selectable;
     }
 
     private function isWritable(): bool

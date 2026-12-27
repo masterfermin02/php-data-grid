@@ -45,13 +45,19 @@
     const swap = (grid, fresh, used = document.activeElement) => {
         const active = grid.contains(used) ? used : null;
         const heading = active?.closest('th');
+        const filter = active?.closest('.dg-filters') ? active.id : '';
         const searching = active?.closest('.dg-search');
         const column = heading ? [...heading.parentNode.children].indexOf(heading) : -1;
+
+        // Without active filters the panel arrives closed; keep it as the visitor left it.
+        const panel = fresh.querySelector('.dg-filters');
+        if (panel && grid.querySelector('.dg-filters')?.open) panel.open = true;
 
         grid.replaceWith(fresh);
 
         const target = fresh.querySelector('.dg-form [aria-invalid]')
             ?? fresh.querySelector(FIELD)
+            ?? (filter ? fresh.ownerDocument.getElementById(filter) : null)
             ?? (searching ? fresh.querySelector('.dg-search input[type=search]') : null)
             ?? (column >= 0 ? fresh.querySelectorAll('thead th')[column]?.querySelector('a') : null)
             ?? fresh;
@@ -97,11 +103,11 @@
         message.scrollIntoView({ block: 'nearest' });
     };
 
-    const save = async (grid, form) => {
+    const save = async (grid, form, button) => {
         const job = start(grid, true);
         if (!job) return;
         try {
-            const { response, page } = await request(merge(grid, form.action), { method: 'POST', body: new FormData(form) });
+            const { response, page } = await request(merge(grid, form.action), { method: 'POST', body: new FormData(form, button) });
             const fresh = page.getElementById(grid.id);
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             if (!fresh) return location.assign(response.url); // for example, a login page
@@ -112,8 +118,7 @@
         }
     };
 
-    const confirmed = (grid, form) => {
-        const question = form.dataset.dgConfirm;
+    const confirmed = (grid, question, action) => {
         if (!window.HTMLDialogElement?.prototype.showModal) return Promise.resolve(confirm(question));
 
         const button = (text, value, className) => {
@@ -131,7 +136,7 @@
         choices.method = 'dialog';
         choices.append(
             button(grid.dataset.dgCancel ?? 'Cancel', 'no', 'dg-button'),
-            button(form.querySelector('[type=submit]').textContent, 'yes', 'dg-button dg-danger-solid'),
+            button(action, 'yes', 'dg-button dg-danger-solid'),
         );
         dialog.append(text, choices);
         grid.append(dialog);
@@ -144,6 +149,46 @@
             dialog.showModal();
         });
     };
+
+    // Ticked rows: a count, a "select all" checkbox, and buttons that wait for a selection.
+    const ticks = (grid) => [...grid.querySelectorAll('td.dg-select input')];
+
+    const count = (grid) => {
+        const form = grid.querySelector('.dg-selection');
+        if (!form) return;
+        const rows = ticks(grid);
+        const chosen = rows.filter((tick) => tick.checked).length;
+        const label = form.querySelector('[data-dg-count]');
+        const all = grid.querySelector('th.dg-select input');
+        label.hidden = false;
+        label.textContent = label.dataset.dgCount.replace('%d', chosen);
+        form.querySelectorAll('button').forEach((button) => { button.disabled = chosen === 0; });
+        all.disabled = rows.length === 0;
+        all.checked = chosen > 0 && chosen === rows.length;
+        all.indeterminate = chosen > 0 && chosen < rows.length;
+    };
+
+    const prepare = (grid) => {
+        const cell = grid.querySelector('[data-dg-select-all]');
+        if (cell && !cell.querySelector('input')) {
+            const all = Object.assign(document.createElement('input'), { type: 'checkbox', autocomplete: 'off' });
+            all.setAttribute('aria-label', cell.dataset.dgSelectAll);
+            cell.replaceChildren(all);
+        }
+        count(grid);
+    };
+
+    document.addEventListener('change', (event) => {
+        const box = event.target.closest?.(`${GRID} .dg-select input`);
+        if (!box) return;
+        const grid = box.closest(GRID);
+        if (box.closest('th')) ticks(grid).forEach((tick) => { tick.checked = box.checked; });
+        count(grid);
+    });
+
+    document.addEventListener('datagrid:load', (event) => prepare(event.target));
+    window.addEventListener('pageshow', () => document.querySelectorAll(GRID).forEach(prepare));
+    document.querySelectorAll(GRID).forEach(prepare);
 
     document.addEventListener('click', (event) => {
         const link = event.target.closest?.(`${GRID} a[data-dg-link]`);
@@ -160,11 +205,18 @@
         if (form.matches('.dg-search')) {
             event.preventDefault();
             const url = new URL(form.action);
-            url.search = new URLSearchParams(new FormData(form));
+            const params = [...new FormData(form)].filter(([key, value]) => value !== '' || !owns(nameOf(grid), key));
+            url.search = new URLSearchParams(params);
             visit(grid, url.href);
         } else if (form.matches('.dg-form, [data-dg-confirm]')) {
             event.preventDefault();
-            if (!form.dataset.dgConfirm || await confirmed(grid, form)) save(grid, form);
+            const question = form.dataset.dgConfirm;
+            if (!question || await confirmed(grid, question, form.querySelector('[type=submit]').textContent)) save(grid, form);
+        } else if (event.submitter?.matches('.dg-selection [data-dg-confirm]')) { // exports are left to the browser
+            event.preventDefault();
+            const button = event.submitter;
+            const question = button.dataset.dgConfirm.replace('%d', ticks(grid).filter((tick) => tick.checked).length);
+            if (await confirmed(grid, question, button.textContent)) save(grid, form, button);
         }
     });
 

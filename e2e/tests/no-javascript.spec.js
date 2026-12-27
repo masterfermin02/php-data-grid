@@ -23,14 +23,14 @@ test('sorts, paginates and searches with plain links and forms', async ({ page }
 
 test('creates, fixes an error, edits and deletes', async ({ page, rows }) => {
     await grid(page).getByRole('link', { name: 'Agregar' }).click();
-    await page.getByLabel('Nombre').fill('   ');
-    await page.getByLabel('Categoría').selectOption('hogar');
-    await page.getByLabel('Precio').fill('9');
+    await page.locator('.dg-form').getByLabel('Nombre').fill('   ');
+    await page.locator('.dg-form').getByLabel('Categoría').selectOption('hogar');
+    await page.locator('.dg-form').getByLabel('Precio').fill('9');
     await page.getByRole('button', { name: 'Guardar' }).click();
     await expect(grid(page).getByRole('alert')).toHaveText('Revisa los campos marcados.');
-    await expect(page.getByLabel('Categoría')).toHaveValue('hogar');
+    await expect(page.locator('.dg-form').getByLabel('Categoría')).toHaveValue('hogar');
 
-    await page.getByLabel('Nombre').fill('Sin script');
+    await page.locator('.dg-form').getByLabel('Nombre').fill('Sin script');
     await page.getByRole('button', { name: 'Guardar' }).click();
     await expect(grid(page).getByRole('status')).toHaveText('Cambios guardados.');
     expect(rows('SELECT name, active FROM products WHERE id = 52')).toEqual([{ name: 'Sin script', active: 0 }]);
@@ -38,7 +38,7 @@ test('creates, fixes an error, edits and deletes', async ({ page, rows }) => {
     await grid(page).getByRole('searchbox').fill('Sin script');
     await grid(page).getByRole('button', { name: 'Buscar' }).click();
     await row(page, 'Sin script').getByRole('link', { name: 'Editar' }).click();
-    await page.getByLabel('Activo').check();
+    await page.locator('.dg-form').getByLabel('Activo').check();
     await page.getByRole('button', { name: 'Guardar' }).click();
     await expect(row(page, 'Sin script')).toContainText('Sí');
 
@@ -49,9 +49,9 @@ test('creates, fixes an error, edits and deletes', async ({ page, rows }) => {
 
 test('reloading after a save does not send it again', async ({ page, rows }) => {
     await grid(page).getByRole('link', { name: 'Agregar' }).click();
-    await page.getByLabel('Nombre').fill('Una sola vez');
-    await page.getByLabel('Categoría').selectOption('hogar');
-    await page.getByLabel('Precio').fill('9');
+    await page.locator('.dg-form').getByLabel('Nombre').fill('Una sola vez');
+    await page.locator('.dg-form').getByLabel('Categoría').selectOption('hogar');
+    await page.locator('.dg-form').getByLabel('Precio').fill('9');
     await page.getByRole('button', { name: 'Guardar' }).click();
     await expect(grid(page).getByRole('status')).toBeVisible(); // reloading during the redirect fails
     await page.reload();

@@ -12,15 +12,17 @@ final class HtmlRenderer implements Renderer
     public function render(GridView $view): string
     {
         return sprintf(
-            '<section class="dg" id="dg-%s" data-datagrid%s tabindex="-1">%s%s%s%s%s</section>',
+            '<section class="dg" id="dg-%s" data-datagrid%s tabindex="-1">%s%s%s%s%s%s%s</section>',
             self::e($view->id),
             // Texts for the optional script.
-            $view->canCreate || $view->hasActions
+            $view->canCreate || $view->hasActions || $view->selectable
                 ? ' data-dg-cancel="'.self::e($view->labels->cancel).'" data-dg-failed="'.self::e($view->labels->failed).'"'
                 : '',
             $this->messages($view),
             $this->toolbar($view),
+            $this->filters($view),
             $this->form($view),
+            $this->selection($view),
             $this->table($view),
             $this->pagination($view),
         );
@@ -45,9 +47,16 @@ final class HtmlRenderer implements Renderer
     {
         $html = '';
 
-        if ($view->criteria->searchColumns !== []) {
-            $html .= '<form class="dg-search" method="get" role="search" action="'.self::e($view->path).'">'
-                .self::hiddenFields($view->foreignQuery);
+        $searchable = $view->criteria->searchColumns !== [];
+
+        if ($searchable || self::filterable($view) !== []) {
+            // The filters belong to this form too, so it exists even when there is nothing to search.
+            $html .= sprintf(
+                '<form class="dg-search" id="dg-%s-search" method="get" action="%s"%s>',
+                self::e($view->id),
+                self::e($view->path),
+                $searchable ? ' role="search"' : ' hidden',
+            ).self::hiddenFields($view->foreignQuery);
 
             if ($view->criteria->sort !== null) {
                 $html .= self::hiddenFields([$view->id => [
@@ -56,7 +65,7 @@ final class HtmlRenderer implements Renderer
                 ]]);
             }
 
-            $html .= sprintf(
+            $html .= ! $searchable ? '' : sprintf(
                 '<input type="search" name="%1$s[q]" value="%2$s" aria-label="%3$s" placeholder="%3$s"><button type="submit">%3$s</button>',
                 self::e($view->id),
                 self::e($view->criteria->search),
@@ -91,10 +100,151 @@ final class HtmlRenderer implements Renderer
         return $html === '' ? '' : '<div class="dg-toolbar">'.$html.'</div>';
     }
 
+    private function filters(GridView $view): string
+    {
+        $columns = self::filterable($view);
+
+        if ($columns === []) {
+            return '';
+        }
+
+        $active = count($view->filters);
+        $form = 'form="'.self::e("dg-{$view->id}-search").'"';
+        $html = '<details class="dg-filters"'.($active > 0 ? ' open' : '').'><summary>'.self::e($view->labels->filters)
+            .($active > 0 ? " ({$active})" : '').'</summary><div class="dg-filter-fields">';
+
+        foreach ($columns as $column) {
+            $html .= $this->filter($view, $column, $form);
+        }
+
+        $html .= "</div><div class=\"dg-filter-actions\"><button type=\"submit\" {$form}>".self::e($view->labels->applyFilters).'</button>';
+
+        if ($active > 0) {
+            $html .= $this->link(($view->url)(['filter' => null, 'page' => null]), $view->labels->clearFilters, 'dg-button dg-quiet');
+        }
+
+        return $html.'</div></details>';
+    }
+
+    private function filter(GridView $view, Column $column, string $form): string
+    {
+        $id = "dg-{$view->id}-filter-{$column->name}";
+        $values = $view->filters[$column->name] ?? [];
+        $attributes = static fn (string $part): string => sprintf(
+            'id="%s" name="%s" %s',
+            self::e("{$id}-{$part}"),
+            self::e("{$view->id}[filter][{$column->name}][{$part}]"),
+            $form,
+        );
+
+        if ($column->type->isRange()) {
+            $html = '<fieldset class="dg-filter"><legend>'.self::e($column->label).'</legend><div>';
+
+            foreach (['from' => $view->labels->from, 'to' => $view->labels->to] as $part => $label) {
+                $html .= sprintf(
+                    '<span><label for="%s">%s</label><input %s %s value="%s"></span>',
+                    self::e("{$id}-{$part}"),
+                    self::e($label),
+                    $column->type === ColumnType::Number ? 'type="number" step="any"' : 'type="date"',
+                    $attributes($part),
+                    self::e($values[$part] ?? ''),
+                );
+            }
+
+            return $html.'</div></fieldset>';
+        }
+
+        $value = $values['is'] ?? '';
+        $options = match ($column->type) {
+            ColumnType::Select => $column->options,
+            ColumnType::Boolean => ['1' => $view->labels->yes, '0' => $view->labels->no],
+            default => null,
+        };
+
+        return sprintf('<div class="dg-filter"><label for="%s">%s</label>', self::e("{$id}-is"), self::e($column->label))
+            .($options === null
+                ? "<input type=\"text\" {$attributes('is')} value=\"".self::e($value).'">'
+                : "<select {$attributes('is')}>".self::selectOptions($options, $value, $view->labels->all).'</select>')
+            .'</div>';
+    }
+
+    /**
+     * @return list<Column>
+     */
+    private static function filterable(GridView $view): array
+    {
+        return array_values(array_filter($view->columns, static fn (Column $c): bool => $c->filterable));
+    }
+
+    /**
+     * The form of the ticked rows. Each checkbox belongs to it through its "form" attribute.
+     */
+    private function selection(GridView $view): string
+    {
+        if (! $view->selectable) {
+            return '';
+        }
+
+        $html = sprintf(
+            '<form class="dg-selection" id="dg-%s-selection" method="post" action="%s">%s<span data-dg-count="%s" aria-live="polite" hidden></span>',
+            self::e($view->id),
+            self::e(($view->url)([])),
+            self::actionFields($view, []),
+            self::e($view->labels->selected),
+        );
+        $name = self::e("{$view->id}[action]");
+
+        foreach ($view->exports as $format) {
+            $html .= sprintf(
+                '<button type="submit" class="dg-button dg-small" name="%s" value="export-%s">%s</button>',
+                $name,
+                self::e($format->value),
+                self::e(sprintf($view->labels->exportSelected, strtoupper($format->value))),
+            );
+        }
+
+        if ($view->hasDelete) {
+            $html .= sprintf(
+                '<button type="submit" class="dg-button dg-small dg-danger" name="%s" value="delete-selected" data-dg-confirm="%s">%s</button>',
+                $name,
+                self::e($view->labels->confirmDeleteSelected),
+                self::e($view->labels->deleteSelected),
+            );
+        }
+
+        return $html.'</form>';
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     */
+    private function checkbox(GridView $view, array $row): string
+    {
+        // With nothing to export, a row that cannot be deleted has no use for it.
+        if ($view->exports === [] && ! ($view->canDelete)($row)) {
+            return '';
+        }
+
+        $key = self::text($row[$view->keyName] ?? null);
+
+        return sprintf(
+            '<input type="checkbox" form="%s" name="%s" value="%s" aria-label="%s" autocomplete="off">',
+            self::e("dg-{$view->id}-selection"),
+            self::e("{$view->id}[keys][]"),
+            self::e($key),
+            self::e("{$view->labels->select} {$key}"),
+        );
+    }
+
     private function table(GridView $view): string
     {
         $visible = array_values(array_filter($view->columns, static fn (Column $c): bool => ! $c->hidden));
         $html = '<div class="dg-scroll"><table><thead><tr>';
+
+        if ($view->selectable) {
+            // The optional script puts a "select all" checkbox here.
+            $html .= sprintf('<th scope="col" class="dg-select" data-dg-select-all="%s"><span>%s</span></th>', self::e($view->labels->selectAll), self::e($view->labels->select));
+        }
 
         foreach ($visible as $column) {
             $html .= $this->heading($view, $column);
@@ -107,7 +257,7 @@ final class HtmlRenderer implements Renderer
         $html .= '</tr></thead><tbody>';
 
         foreach ($view->rows as $row) {
-            $html .= '<tr>';
+            $html .= '<tr>'.($view->selectable ? '<td class="dg-select">'.$this->checkbox($view, $row).'</td>' : '');
 
             foreach ($visible as $column) {
                 $html .= sprintf(
@@ -127,7 +277,7 @@ final class HtmlRenderer implements Renderer
         if ($view->rows === []) {
             $html .= sprintf(
                 '<tr><td class="dg-empty" colspan="%d">%s</td></tr>',
-                count($visible) + ($view->hasActions ? 1 : 0),
+                count($visible) + ($view->hasActions ? 1 : 0) + ($view->selectable ? 1 : 0),
                 self::e($view->labels->empty),
             );
         }
@@ -252,7 +402,7 @@ final class HtmlRenderer implements Renderer
 
         $control = match ($column->type) {
             ColumnType::LongText => "<textarea rows=\"4\" {$attributes}>\n".self::e($value).'</textarea>',
-            ColumnType::Select => "<select {$attributes}>".$this->selectOptions($view, $column, $value).'</select>',
+            ColumnType::Select => "<select {$attributes}>".self::selectOptions($column->options, $value, $view->labels->choose).'</select>',
             // The hidden field submits 0 when the box is not ticked.
             ColumnType::Boolean => "<input type=\"hidden\" name=\"{$name}\" value=\"0\"><input type=\"checkbox\" value=\"1\" {$attributes}"
                 .(in_array($value, ['', '0'], true) ? '' : ' checked').'>',
@@ -267,11 +417,14 @@ final class HtmlRenderer implements Renderer
             .'</div>';
     }
 
-    private function selectOptions(GridView $view, Column $column, string $current): string
+    /**
+     * @param  array<int|string, string>  $options
+     */
+    private static function selectOptions(array $options, string $current, string $empty): string
     {
-        $html = '<option value="">'.self::e($view->labels->choose).'</option>';
+        $html = '<option value="">'.self::e($empty).'</option>';
 
-        foreach ($column->options as $value => $label) {
+        foreach ($options as $value => $label) {
             $value = (string) $value;
             $html .= sprintf('<option value="%s"%s>%s</option>', self::e($value), $value === $current ? ' selected' : '', self::e($label));
         }

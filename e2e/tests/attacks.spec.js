@@ -51,10 +51,10 @@ test('SQL in forms is stored as text or rejected', async ({ page, rows }) => {
 test('stored HTML shows as text in the table and the form', async ({ page }) => {
     for (const attack of XSS) {
         await page.goto('/?products[new]=1');
-        await page.getByLabel('Nombre').fill(attack);
-        await page.getByLabel('Notas').fill(`</textarea>${attack}`);
-        await page.getByLabel('Categoría').selectOption('hogar');
-        await page.getByLabel('Precio').fill('1');
+        await page.locator('.dg-form').getByLabel('Nombre').fill(attack);
+        await page.locator('.dg-form').getByLabel('Notas').fill(`</textarea>${attack}`);
+        await page.locator('.dg-form').getByLabel('Categoría').selectOption('hogar');
+        await page.locator('.dg-form').getByLabel('Precio').fill('1');
         await page.getByRole('button', { name: 'Guardar' }).click();
         await expect(grid(page).getByRole('status')).toBeVisible();
     }
@@ -62,8 +62,8 @@ test('stored HTML shows as text in the table and the form', async ({ page }) => 
     for (const attack of XSS) await expect(row(page, attack).first()).toBeVisible();
     for (const id of [52, 53, 54, 55]) {
         await page.goto(`/?products[edit]=${id}`);
-        await expect(page.getByLabel('Nombre')).toHaveValue(XSS[id - 52]);
-        await expect(page.getByLabel('Notas')).toHaveValue(`</textarea>${XSS[id - 52]}`);
+        await expect(page.locator('.dg-form').getByLabel('Nombre')).toHaveValue(XSS[id - 52]);
+        await expect(page.locator('.dg-form').getByLabel('Notas')).toHaveValue(`</textarea>${XSS[id - 52]}`);
     }
     expect(await pwned(page)).toBe(false);
 });

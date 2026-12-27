@@ -4,18 +4,23 @@ declare(strict_types=1);
 
 namespace Masterfermin02\DataGrid\DataSource;
 
+use Closure;
 use InvalidArgumentException;
 use Masterfermin02\DataGrid\Criteria;
+use Masterfermin02\DataGrid\Filter;
+use Masterfermin02\DataGrid\FilterOperator;
+use Masterfermin02\DataGrid\Reference;
 use PDO;
 use PDOStatement;
 use RuntimeException;
+use Throwable;
 
 /**
  * Reads and writes one table or view on MySQL/MariaDB, PostgreSQL or SQLite.
  *
  * Every value is bound; every identifier is validated and quoted.
  */
-final readonly class PdoDataSource implements WritableDataSource
+final readonly class PdoDataSource implements ResolvesReferences, Transactional, WritableDataSource
 {
     private string $driver;
 
@@ -57,7 +62,9 @@ final readonly class PdoDataSource implements WritableDataSource
         $order = [];
 
         if ($criteria->sort !== null) {
-            $order[] = $this->quote($criteria->sort).($criteria->descending ? ' DESC' : ' ASC');
+            [$sort, $sortBindings] = $this->sortExpression($criteria->sort, $criteria->references[$criteria->sort] ?? null);
+            $order[] = $sort.($criteria->descending ? ' DESC' : ' ASC');
+            array_push($bindings, ...$sortBindings);
         }
 
         // The key breaks ties, so rows never repeat or go missing between pages.
@@ -79,6 +86,32 @@ final readonly class PdoDataSource implements WritableDataSource
 
         /** @var array<string, mixed>|false $row */
         return $row === false ? null : $row;
+    }
+
+    public function referenceLabels(Reference $reference, ?array $keys = null): array
+    {
+        if ($keys === []) {
+            return [];
+        }
+
+        [$from, $conditions, $bindings] = $this->referenced($reference);
+        $key = 'dg_ref.'.$this->quote($reference->key);
+        $label = 'dg_ref.'.$this->quote($reference->label);
+
+        if ($keys !== null) {
+            $conditions[] = "{$key} IN (".implode(', ', array_fill(0, count($keys), '?')).')';
+            array_push($bindings, ...$keys);
+        }
+
+        $where = $conditions === [] ? '' : ' WHERE '.implode(' AND ', $conditions);
+        $labels = [];
+
+        /** @var array{scalar, scalar|null} $row */
+        foreach ($this->run("SELECT {$key}, {$label} FROM {$from}{$where} ORDER BY {$label}, {$key}", $bindings)->fetchAll(PDO::FETCH_NUM) as $row) {
+            $labels[(string) $row[0]] = (string) ($row[1] ?? $row[0]);
+        }
+
+        return $labels;
     }
 
     public function insert(array $values): void
@@ -117,6 +150,27 @@ final readonly class PdoDataSource implements WritableDataSource
         $this->run("DELETE FROM {$this->tableName()}{$where}", $bindings);
     }
 
+    public function transaction(Closure $writes): void
+    {
+        // The application already opened one: committing it is up to them.
+        if ($this->pdo->inTransaction()) {
+            $writes();
+
+            return;
+        }
+
+        $this->pdo->beginTransaction();
+
+        try {
+            $writes();
+            $this->pdo->commit();
+        } catch (Throwable $error) {
+            $this->pdo->rollBack();
+
+            throw $error;
+        }
+    }
+
     /**
      * @return array{string, list<scalar|null>}
      */
@@ -125,20 +179,99 @@ final readonly class PdoDataSource implements WritableDataSource
         [$conditions, $bindings] = $this->scopeConditions();
 
         if ($criteria->search !== '' && $criteria->searchColumns !== []) {
-            $term = '%'.strtr($criteria->search, ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
-            $cast = $this->driver === 'mysql' ? 'CHAR' : 'TEXT';
-            $like = $this->driver === 'pgsql' ? 'ILIKE' : 'LIKE';
             $matches = [];
 
             foreach ($criteria->searchColumns as $column) {
-                $matches[] = "CAST({$this->quote($column)} AS {$cast}) {$like} ? ESCAPE '!'";
-                $bindings[] = $term;
+                [$matches[], $values] = $this->search($column, $criteria->search, $criteria->references[$column] ?? null);
+                array_push($bindings, ...$values);
             }
 
             $conditions[] = '('.implode(' OR ', $matches).')';
         }
 
+        foreach ($criteria->filters as $filter) {
+            $conditions[] = $this->condition($filter);
+            $bindings[] = $filter->operator === FilterOperator::Contains ? self::pattern((string) $filter->value) : (string) $filter->value;
+        }
+
         return [$conditions === [] ? '' : ' WHERE '.implode(' AND ', $conditions), $bindings];
+    }
+
+    private function condition(Filter $filter): string
+    {
+        if ($filter->operator === FilterOperator::Contains) {
+            return $this->contains($this->quote($filter->column));
+        }
+
+        // Without the cast, PostgreSQL rejects 10.5 on an integer column.
+        $value = is_string($filter->value) ? '?' : 'CAST(? AS '.($this->driver === 'mysql' ? 'DECIMAL(65, 30)' : 'NUMERIC').')';
+
+        return $this->quote($filter->column).match ($filter->operator) {
+            FilterOperator::Equals => ' = ',
+            FilterOperator::AtLeast => ' >= ',
+            FilterOperator::AtMost => ' <= ',
+            FilterOperator::Before => ' < ',
+        }.$value;
+    }
+
+    /**
+     * @return array{string, list<scalar|null>}
+     */
+    private function search(string $column, string $text, ?Reference $reference): array
+    {
+        if ($reference === null) {
+            return [$this->contains($this->quote($column)), [self::pattern($text)]];
+        }
+
+        [$from, $conditions, $bindings] = $this->referenced($reference);
+        $conditions[] = $this->contains('dg_ref.'.$this->quote($reference->label));
+
+        return [
+            "{$this->quote($column)} IN (SELECT dg_ref.{$this->quote($reference->key)} FROM {$from} WHERE ".implode(' AND ', $conditions).')',
+            [...$bindings, self::pattern($text)],
+        ];
+    }
+
+    /**
+     * @return array{string, list<scalar|null>}
+     */
+    private function sortExpression(string $column, ?Reference $reference): array
+    {
+        if ($reference === null) {
+            return [$this->quote($column), []];
+        }
+
+        [$from, $conditions, $bindings] = $this->referenced($reference);
+        // The full name of the column: the other table may have one called the same.
+        $conditions[] = "dg_ref.{$this->quote($reference->key)} = {$this->tableName()}.{$this->quote($column)}";
+
+        return ["(SELECT dg_ref.{$this->quote($reference->label)} FROM {$from} WHERE ".implode(' AND ', $conditions).')', $bindings];
+    }
+
+    /**
+     * The other table, as dg_ref, and the conditions of its scope.
+     *
+     * @return array{string, list<string>, list<scalar|null>}
+     */
+    private function referenced(Reference $reference): array
+    {
+        return [$this->tableName($reference->table).' dg_ref', ...$this->conditions($reference->scope, 'dg_ref.')];
+    }
+
+    /**
+     * @param  string  $column  already quoted
+     */
+    private function contains(string $column): string
+    {
+        $cast = $this->driver === 'mysql' ? 'CHAR' : 'TEXT';
+        $like = $this->driver === 'pgsql' ? 'ILIKE' : 'LIKE';
+
+        return "CAST({$column} AS {$cast}) {$like} ? ESCAPE '!'";
+    }
+
+    private static function pattern(string $text): string
+    {
+        return '%'.strtr($text, ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
     }
 
     /**
@@ -159,16 +292,25 @@ final readonly class PdoDataSource implements WritableDataSource
      */
     private function scopeConditions(): array
     {
+        return $this->conditions($this->scope);
+    }
+
+    /**
+     * @param  array<string, scalar|null>  $scope
+     * @return array{list<string>, list<scalar|null>}
+     */
+    private function conditions(array $scope, string $prefix = ''): array
+    {
         $conditions = $bindings = [];
 
-        foreach ($this->scope as $column => $value) {
+        foreach ($scope as $column => $value) {
             if ($value === null) {
-                $conditions[] = $this->quote($column).' IS NULL';
+                $conditions[] = $prefix.$this->quote($column).' IS NULL';
 
                 continue;
             }
 
-            $conditions[] = $this->quote($column).' = ?';
+            $conditions[] = $prefix.$this->quote($column).' = ?';
             $bindings[] = $value;
         }
 
@@ -202,9 +344,9 @@ final readonly class PdoDataSource implements WritableDataSource
         return $statement;
     }
 
-    private function tableName(): string
+    private function tableName(?string $table = null): string
     {
-        return implode('.', array_map($this->quote(...), explode('.', $this->table)));
+        return implode('.', array_map($this->quote(...), explode('.', $table ?? $this->table)));
     }
 
     private function quote(string $identifier): string

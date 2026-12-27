@@ -56,6 +56,22 @@
 .dg .dg-pages a:hover { background: var(--dg-soft); }
 .dg .dg-pages .dg-current { background: var(--dg-accent); color: var(--dg-on-accent); font-weight: 600; }
 
+/* Filters */
+.dg-search[hidden] { display: none; }
+.dg-filters { margin-bottom: 1rem; border: 1px solid var(--dg-border); border-radius: var(--dg-radius); background: var(--dg-surface); }
+.dg-filters summary { padding: .6rem 1rem; font-weight: 550; border-radius: var(--dg-radius); cursor: pointer; }
+.dg-filters summary:hover { background: var(--dg-soft); }
+.dg-filters summary:focus-visible { outline: 2px solid var(--dg-accent); outline-offset: 2px; }
+.dg-filter-fields { display: flex; flex-wrap: wrap; gap: 1rem; padding: .5rem 1rem 1rem; }
+.dg-filter { display: flex; flex-direction: column; gap: .35rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.dg-filter > :is(label, legend) { padding: 0; font-size: .925rem; font-weight: 600; }
+.dg-filter legend { margin-bottom: .35rem; }
+.dg-filter > div { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.dg-filter span { display: flex; gap: .5rem; align-items: center; }
+.dg-filter > div label { color: var(--dg-muted); font-size: .875rem; }
+.dg .dg-filter input[type=number] { width: 7.5rem; }
+.dg-filter-actions { display: flex; flex-wrap: wrap; gap: .5rem; padding: 0 1rem 1rem; }
+
 /* Table */
 .dg-scroll { overflow-x: auto; background: var(--dg-surface); border: 1px solid var(--dg-border); border-radius: var(--dg-radius); }
 .dg table { width: 100%; border-collapse: collapse; }
@@ -70,6 +86,12 @@
 .dg-row-actions form { display: inline; }
 .dg-row-actions * + form { margin-inline-start: .4rem; }
 .dg .dg-empty { padding: 3rem 1rem; text-align: center; color: var(--dg-muted); }
+
+.dg-selection { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .75rem; }
+.dg-selection span { margin-inline-end: .5rem; color: var(--dg-muted); font-size: .925rem; font-variant-numeric: tabular-nums; }
+.dg .dg-selection button:disabled { opacity: .5; cursor: default; pointer-events: none; }
+.dg .dg-select { width: 1px; padding-inline-end: 0; }
+.dg-select input { display: block; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--dg-accent); }
 
 /* Messages */
 .dg-message {

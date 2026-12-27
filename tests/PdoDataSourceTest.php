@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Masterfermin02\DataGrid\Tests;
 
 use InvalidArgumentException;
+use LogicException;
 use Masterfermin02\DataGrid\Criteria;
 use Masterfermin02\DataGrid\DataSource\PdoDataSource;
 use Masterfermin02\DataGrid\Filter;
@@ -128,6 +129,26 @@ final class PdoDataSourceTest extends TestCase
 
         // A table can refer to itself.
         self::assertSame([3, 4, 1, 2], $this->ids($source, new Criteria(sort: 'team', descending: true, references: ['team' => new Reference('dg_people', 'id')])));
+    }
+
+    #[Test]
+    public function a_failed_transaction_leaves_nothing_behind(): void
+    {
+        $source = new PdoDataSource($this->pdo, 'dg_people');
+
+        try {
+            $source->transaction(function () use ($source): void {
+                $source->delete('1');
+
+                throw new LogicException;
+            });
+        } catch (LogicException) {
+        }
+
+        self::assertNotNull($source->find('1'));
+        self::assertFalse($this->pdo->inTransaction());
+        $source->transaction(fn () => $source->delete('1'));
+        self::assertNull($source->find('1'));
     }
 
     /**

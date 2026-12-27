@@ -86,6 +86,12 @@
 .dg-row-actions * + form { margin-inline-start: .4rem; }
 .dg .dg-empty { padding: 3rem 1rem; text-align: center; color: var(--dg-muted); }
 
+.dg-selection { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .75rem; }
+.dg-selection span { margin-inline-end: .5rem; color: var(--dg-muted); font-size: .925rem; font-variant-numeric: tabular-nums; }
+.dg .dg-selection button:disabled { opacity: .5; cursor: default; pointer-events: none; }
+.dg .dg-select { width: 1px; padding-inline-end: 0; }
+.dg-select input { display: block; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--dg-accent); }
+
 /* Messages */
 .dg-message {
     margin: 0 0 1rem; padding: .7rem 1rem; border-radius: calc(var(--dg-radius) * .7); color: var(--dg-success);

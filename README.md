@@ -8,7 +8,7 @@ Search, filter, sort, paginate, edit and export a database table from a few line
 </picture>
 
 - **Sources:** MySQL/MariaDB, PostgreSQL and SQLite through PDO, or plain arrays
-- **CRUD:** add, edit and delete, with typed validation and per-row permissions
+- **CRUD:** add, edit and delete, one by one or several at once, with typed validation and per-row permissions
 - **Export:** CSV and JSON, streamed in chunks
 - **Secure by default:** bound parameters, escaped output, CSRF tokens, CSV formula protection
 - **Works without JavaScript:** an optional script (plain browser APIs, no dependencies) avoids full page reloads and confirms deletions
@@ -104,6 +104,16 @@ Sorting, searching and exports use the name too. Only rows in the `scope` are of
 
 It works with `PdoDataSource`. For arrays, use `options()`.
 
+## Selecting several rows
+
+`selectable()` adds a checkbox to each row, to delete or export the ticked ones together:
+
+```php
+$grid->allowDelete()->exportable()->selectable();
+```
+
+It offers only what `allowDelete()` and `exportable()` allow. The per-row rules and the scope are checked again for every row: the ones that may not be deleted are left alone, and the message says how many. With PDO, if one deletion fails, none is kept. The selection covers the current page.
+
 ## Permissions and scope
 
 Decide row by row who can edit or delete. The rule is checked again on the server when the form arrives:
@@ -151,7 +161,7 @@ document.addEventListener('datagrid:load', (event) => {
 });
 ```
 
-Without the script everything still works, but deletions are not confirmed first.
+Without the script everything still works, but deletions are not confirmed first, and there is no checkbox to select the whole page.
 
 ## Laravel
 

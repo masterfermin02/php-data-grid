@@ -282,6 +282,56 @@ final class DataGridTest extends TestCase
     }
 
     #[Test]
+    public function selected_rows_are_deleted_only_when_each_one_is_allowed(): void
+    {
+        $rule = fn (array $row): bool => $row['role'] !== 'admin';
+        $grid = $this->grid()->allowDelete($rule)->selectable();
+        $delete = ['action' => 'delete-selected', 'keys' => ['1', '2', '2', '99', '', ['3']]];
+
+        self::assertNull($this->post(['token' => 'bad'] + $delete, $grid));
+        self::assertNull($this->post($delete, $this->grid()));
+        self::assertNull($this->post(['keys' => ['1']] + $delete, $grid));
+        self::assertNull($this->post(['keys' => 'x'] + $delete, $grid));
+        self::assertStringContainsString('Select at least one record.', $grid->render());
+        self::assertNotNull($this->source->find('2'));
+
+        $response = $this->post($delete, $grid);
+        self::assertSame('/users?users%5Bnotice%5D=deleted-1-2', $response?->headers['Location'] ?? null);
+        self::assertNotNull($this->source->find('1'));
+        self::assertNull($this->source->find('2'));
+        self::assertNotNull($this->source->find('3'));
+        self::assertStringContainsString('Records deleted: 1. Could not be deleted: 2.', $this->render($grid, ['notice' => 'deleted-1-2']));
+
+        $scoped = DataGrid::make('users', new PdoDataSource($this->pdo, 'users', scope: ['role' => 'admin']))
+            ->columns(Column::make('name'))->allowDelete()->selectable()->protectWith(new FakeCsrfGuard);
+        self::assertNull($this->post(['keys' => ['3']] + $delete, $scoped));
+        self::assertNotNull($this->source->find('3'));
+    }
+
+    #[Test]
+    public function selected_rows_can_be_exported_even_from_an_array(): void
+    {
+        $source = new ArrayDataSource([['id' => 1, 'secret' => 'a'], ['id' => 2, 'secret' => 'b'], ['id' => 3, 'secret' => 'c']]);
+        $grid = DataGrid::make('users', $source)->columns(Column::make('id'))->exportable(ExportFormat::Json)->selectable()->protectWith(new FakeCsrfGuard);
+
+        self::assertSame('[{"id":3},{"id":1}]', $this->body($this->post(['action' => 'export-json', 'keys' => ['3', '9', '1']], $grid)));
+        self::assertNull($this->post(['action' => 'export-csv', 'keys' => ['3']], $grid));
+        self::assertNull($this->post(['action' => 'delete-selected', 'keys' => ['3']], $grid));
+        self::assertStringNotContainsString('delete-selected', $grid->render());
+    }
+
+    #[Test]
+    public function rows_that_cannot_be_deleted_have_no_checkbox_unless_they_can_be_exported(): void
+    {
+        $grid = $this->grid()->allowDelete(fn (array $row): bool => $row['role'] !== 'admin')->selectable();
+
+        self::assertSame(3, substr_count($this->render($grid), 'name="users[keys][]"'));
+        $columns = DataGrid::make('users', $this->source)->columns(Column::make('id'))->protectWith(new FakeCsrfGuard);
+        self::assertStringNotContainsString('type="checkbox"', $this->render($columns->selectable()));
+        self::assertSame(2, substr_count($this->render($columns->allowDelete(fn (array $row): bool => $row['role'] !== 'admin')), 'name="users[keys][]"'));
+    }
+
+    #[Test]
     public function array_sources_filter_like_databases(): void
     {
         $source = new ArrayDataSource([

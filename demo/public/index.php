@@ -29,7 +29,7 @@ $grids = [
                 ->sortable()->searchable()->filterable()->editable(),
             Column::make('notes', 'Notas')->type(ColumnType::LongText)->searchable()->editable()->hidden(),
         )
-        ->perPage(8)->allowCreate()->allowEdit()->allowDelete()->exportable(),
+        ->perPage(8)->allowCreate()->allowEdit()->allowDelete()->exportable()->selectable(),
 
     'Pedidos de la tienda 1: solo se editan y eliminan los borradores' => DataGrid::make('orders', new PdoDataSource($pdo, 'orders', scope: ['store_id' => 1]))
         ->columns(
@@ -43,7 +43,7 @@ $grids = [
         )
         ->perPage(8)->defaultSort('created_at', descending: true)
         ->allowEdit(fn (array $row): bool => $row['status'] === 'draft')
-        ->allowDelete(fn (array $row): bool => $row['status'] === 'draft'),
+        ->allowDelete(fn (array $row): bool => $row['status'] === 'draft')->selectable(),
 
     'Extensiones de PHP: datos de un array, solo lectura' => DataGrid::make('extensions', new ArrayDataSource(array_map(
         fn (string $name): array => ['name' => $name, 'version' => phpversion($name) ?: ''],

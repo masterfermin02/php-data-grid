@@ -48,6 +48,8 @@ final readonly class GridView
         public ?string $error,
         public string $csrfToken,
         public Labels $labels,
+        public bool $selectable = false,
+        public bool $hasDelete = false,
         public ?string $csrfField = null,
     ) {}
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Masterfermin02\DataGrid\DataSource;
 
+use Closure;
 use InvalidArgumentException;
 use Masterfermin02\DataGrid\Criteria;
 use Masterfermin02\DataGrid\Filter;
@@ -12,13 +13,14 @@ use Masterfermin02\DataGrid\Reference;
 use PDO;
 use PDOStatement;
 use RuntimeException;
+use Throwable;
 
 /**
  * Reads and writes one table or view on MySQL/MariaDB, PostgreSQL or SQLite.
  *
  * Every value is bound; every identifier is validated and quoted.
  */
-final readonly class PdoDataSource implements ResolvesReferences, WritableDataSource
+final readonly class PdoDataSource implements ResolvesReferences, Transactional, WritableDataSource
 {
     private string $driver;
 
@@ -146,6 +148,27 @@ final readonly class PdoDataSource implements ResolvesReferences, WritableDataSo
         [$where, $bindings] = $this->whereKey($key);
 
         $this->run("DELETE FROM {$this->tableName()}{$where}", $bindings);
+    }
+
+    public function transaction(Closure $writes): void
+    {
+        // The application already opened one: committing it is up to them.
+        if ($this->pdo->inTransaction()) {
+            $writes();
+
+            return;
+        }
+
+        $this->pdo->beginTransaction();
+
+        try {
+            $writes();
+            $this->pdo->commit();
+        } catch (Throwable $error) {
+            $this->pdo->rollBack();
+
+            throw $error;
+        }
     }
 
     /**

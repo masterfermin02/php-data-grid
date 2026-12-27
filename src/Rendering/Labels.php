@@ -41,6 +41,15 @@ final readonly class Labels
         public string $all = 'All',
         public string $from = 'From',
         public string $to = 'To',
+        public string $select = 'Select',
+        public string $selectAll = 'Select all the rows on this page',
+        public string $selected = 'Selected: %d',
+        public string $deleteSelected = 'Delete selected',
+        public string $exportSelected = 'Export selected to %s',
+        public string $confirmDeleteSelected = 'Delete the selected records (%d)? This cannot be undone.',
+        public string $noSelection = 'Select at least one record.',
+        public string $deletedMany = 'Records deleted: %d.',
+        public string $notDeleted = 'Could not be deleted: %d.',
     ) {}
 
     public static function english(): self
@@ -82,6 +91,15 @@ final readonly class Labels
             all: 'Todos',
             from: 'Desde',
             to: 'Hasta',
+            select: 'Seleccionar',
+            selectAll: 'Seleccionar todas las filas de esta página',
+            selected: 'Seleccionados: %d',
+            deleteSelected: 'Eliminar seleccionados',
+            exportSelected: 'Exportar seleccionados a %s',
+            confirmDeleteSelected: '¿Eliminar los registros seleccionados (%d)? No se puede deshacer.',
+            noSelection: 'Selecciona al menos un registro.',
+            deletedMany: 'Registros eliminados: %d.',
+            notDeleted: 'No se pudieron eliminar: %d.',
         );
     }
 }

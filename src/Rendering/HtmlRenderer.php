@@ -12,16 +12,17 @@ final class HtmlRenderer implements Renderer
     public function render(GridView $view): string
     {
         return sprintf(
-            '<section class="dg" id="dg-%s" data-datagrid%s tabindex="-1">%s%s%s%s%s%s</section>',
+            '<section class="dg" id="dg-%s" data-datagrid%s tabindex="-1">%s%s%s%s%s%s%s</section>',
             self::e($view->id),
             // Texts for the optional script.
-            $view->canCreate || $view->hasActions
+            $view->canCreate || $view->hasActions || $view->selectable
                 ? ' data-dg-cancel="'.self::e($view->labels->cancel).'" data-dg-failed="'.self::e($view->labels->failed).'"'
                 : '',
             $this->messages($view),
             $this->toolbar($view),
             $this->filters($view),
             $this->form($view),
+            $this->selection($view),
             $this->table($view),
             $this->pagination($view),
         );
@@ -175,10 +176,75 @@ final class HtmlRenderer implements Renderer
         return array_values(array_filter($view->columns, static fn (Column $c): bool => $c->filterable));
     }
 
+    /**
+     * The form of the ticked rows. Each checkbox belongs to it through its "form" attribute.
+     */
+    private function selection(GridView $view): string
+    {
+        if (! $view->selectable) {
+            return '';
+        }
+
+        $html = sprintf(
+            '<form class="dg-selection" id="dg-%s-selection" method="post" action="%s">%s<span data-dg-count="%s" aria-live="polite" hidden></span>',
+            self::e($view->id),
+            self::e(($view->url)([])),
+            self::actionFields($view, []),
+            self::e($view->labels->selected),
+        );
+        $name = self::e("{$view->id}[action]");
+
+        foreach ($view->exports as $format) {
+            $html .= sprintf(
+                '<button type="submit" class="dg-button dg-small" name="%s" value="export-%s">%s</button>',
+                $name,
+                self::e($format->value),
+                self::e(sprintf($view->labels->exportSelected, strtoupper($format->value))),
+            );
+        }
+
+        if ($view->hasDelete) {
+            $html .= sprintf(
+                '<button type="submit" class="dg-button dg-small dg-danger" name="%s" value="delete-selected" data-dg-confirm="%s">%s</button>',
+                $name,
+                self::e($view->labels->confirmDeleteSelected),
+                self::e($view->labels->deleteSelected),
+            );
+        }
+
+        return $html.'</form>';
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     */
+    private function checkbox(GridView $view, array $row): string
+    {
+        // With nothing to export, a row that cannot be deleted has no use for it.
+        if ($view->exports === [] && ! ($view->canDelete)($row)) {
+            return '';
+        }
+
+        $key = self::text($row[$view->keyName] ?? null);
+
+        return sprintf(
+            '<input type="checkbox" form="%s" name="%s" value="%s" aria-label="%s" autocomplete="off">',
+            self::e("dg-{$view->id}-selection"),
+            self::e("{$view->id}[keys][]"),
+            self::e($key),
+            self::e("{$view->labels->select} {$key}"),
+        );
+    }
+
     private function table(GridView $view): string
     {
         $visible = array_values(array_filter($view->columns, static fn (Column $c): bool => ! $c->hidden));
         $html = '<div class="dg-scroll"><table><thead><tr>';
+
+        if ($view->selectable) {
+            // The optional script puts a "select all" checkbox here.
+            $html .= sprintf('<th scope="col" class="dg-select" data-dg-select-all="%s"><span>%s</span></th>', self::e($view->labels->selectAll), self::e($view->labels->select));
+        }
 
         foreach ($visible as $column) {
             $html .= $this->heading($view, $column);
@@ -191,7 +257,7 @@ final class HtmlRenderer implements Renderer
         $html .= '</tr></thead><tbody>';
 
         foreach ($view->rows as $row) {
-            $html .= '<tr>';
+            $html .= '<tr>'.($view->selectable ? '<td class="dg-select">'.$this->checkbox($view, $row).'</td>' : '');
 
             foreach ($visible as $column) {
                 $html .= sprintf(
@@ -211,7 +277,7 @@ final class HtmlRenderer implements Renderer
         if ($view->rows === []) {
             $html .= sprintf(
                 '<tr><td class="dg-empty" colspan="%d">%s</td></tr>',
-                count($visible) + ($view->hasActions ? 1 : 0),
+                count($visible) + ($view->hasActions ? 1 : 0) + ($view->selectable ? 1 : 0),
                 self::e($view->labels->empty),
             );
         }

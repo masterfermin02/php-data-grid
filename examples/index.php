@@ -38,17 +38,18 @@ $grid = DataGrid::make('customers', new PdoDataSource($pdo, 'customers'))
         Column::make('id', 'ID')->type(ColumnType::Number)->sortable(),
         Column::make('name', 'Nombre')->sortable()->searchable()->editable()->required(),
         Column::make('email', 'Correo')->type(ColumnType::Email)->searchable()->editable(),
-        Column::make('plan', 'Plan')->options(['basic' => 'Básico', 'pro' => 'Pro', 'team' => 'Equipo'])->sortable()->editable()->required(),
+        Column::make('plan', 'Plan')->options(['basic' => 'Básico', 'pro' => 'Pro', 'team' => 'Equipo'])->sortable()->filterable()->editable()->required(),
         Column::make('balance', 'Balance')->type(ColumnType::Number)->sortable()->editable()
             ->format(fn (mixed $value): string => '$'.number_format((float) $value, 2)),
-        Column::make('active', 'Activo')->type(ColumnType::Boolean)->editable(),
-        Column::make('joined', 'Ingreso')->type(ColumnType::Date)->sortable()->editable(),
+        Column::make('active', 'Activo')->type(ColumnType::Boolean)->filterable()->editable(),
+        Column::make('joined', 'Ingreso')->type(ColumnType::Date)->sortable()->filterable()->editable(),
     )
     ->perPage(10)
     ->allowCreate()
     ->allowEdit()
     ->allowDelete(fn (array $row): bool => ! $row['active'])
     ->exportable()
+    ->selectable()
     ->labels(Labels::spanish());
 
 if ($response = $grid->handle()) {

@@ -34,7 +34,8 @@ final class Visitor
             exit;
         }
 
-        if (is_file($file) && filemtime($file) < time() - self::LIFETIME) {
+        // A deployment renews the sample data, maybe with other tables: older copies are useless.
+        if (is_file($file) && filemtime($file) < max(time() - self::LIFETIME, filemtime(Database::file()))) {
             unlink($file);
         }
 

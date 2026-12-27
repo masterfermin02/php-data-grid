@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-27
 
 - Column filters: `filterable()` offers a list, a range or a text to look for. `Criteria` has a new `filters` property that custom data sources must apply.
 - Columns from other tables: `references()` shows, searches, sorts, exports and chooses a row by its name.

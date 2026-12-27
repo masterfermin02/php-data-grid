@@ -14,6 +14,7 @@ Search, sort, paginate, edit and export a database table from a few lines of PHP
 - **Works without JavaScript:** an optional script (plain browser APIs, no dependencies) avoids full page reloads and confirms deletions
 - **Light and dark**, responsive, and themed with a few CSS variables
 - **English and Spanish** texts included
+- **Laravel** support built in, and optional
 
 ## Screenshots
 
@@ -136,9 +137,51 @@ document.addEventListener('datagrid:load', (event) => {
 
 Without the script everything still works, but deletions are not confirmed first.
 
-## Using it with a framework
+## Laravel
 
-Build a `Request` from your framework's request, and implement `CsrfGuard` to reuse its token:
+Works with Laravel 12 and 13, with nothing else to install or configure. Return a `GridPage` with the name of your view and its data:
+
+```php
+use Illuminate\Support\Facades\{DB, Route};
+use Masterfermin02\DataGrid\{Column, DataGrid};
+use Masterfermin02\DataGrid\DataSource\PdoDataSource;
+use Masterfermin02\DataGrid\Laravel\GridPage;
+
+// "post" is needed to add, edit and delete.
+Route::match(['get', 'post'], '/customers', function () {
+    $grid = DataGrid::make('customers', new PdoDataSource(DB::connection()->getPdo(), 'customers'))
+        ->columns(
+            Column::make('name')->sortable()->searchable()->editable()->required(),
+            Column::make('email')->searchable()->editable(),
+        )
+        ->allowCreate()
+        ->allowEdit()
+        ->exportable();
+
+    return GridPage::make('customers', ['title' => 'Customers', 'grid' => $grid]);
+})->middleware('auth');
+```
+
+Print the grid in the Blade view like any other variable:
+
+```blade
+@use('Masterfermin02\DataGrid\DataGrid')
+
+{!! DataGrid::styles() !!}
+
+<h1>{{ $title }}</h1>
+{{ $grid }}
+
+{!! DataGrid::scripts() !!}
+```
+
+`GridPage` takes care of the request, Laravel's CSRF token, redirects and exports, for every grid in the data. Keep the route in `routes/web.php`, because the forms need the session.
+
+The grid works on the table, not on your Eloquent models: it does not fire model events, fill in `created_at` and `updated_at`, or leave out soft-deleted rows (for those, use `scope: ['deleted_at' => null]`).
+
+## Other frameworks
+
+Build a `Request` from your framework's request, and implement `CsrfGuard` to reuse its token. If the framework checks the token itself, implement `NamedCsrfGuard` to also send it in the field it expects:
 
 ```php
 $grid->protectWith($yourGuard)->handle(new Request($method, $path, $query, $post));

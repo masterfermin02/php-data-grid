@@ -195,12 +195,23 @@ final class HtmlRenderer implements Renderer
                 '<form method="post" action="%s" data-dg-confirm="%s">%s<button type="submit" class="dg-button dg-small dg-danger">%s</button></form>',
                 self::e(($view->url)([])),
                 self::e($view->labels->confirmDelete),
-                self::hiddenFields([$view->id => ['action' => 'delete', 'key' => $key, 'token' => $view->csrfToken]]),
+                self::actionFields($view, ['action' => 'delete', 'key' => $key]),
                 self::e($view->labels->delete),
             );
         }
 
         return $html;
+    }
+
+    /**
+     * What every form that changes data must send, with its CSRF token.
+     *
+     * @param  array<string, string>  $fields
+     */
+    private static function actionFields(GridView $view, array $fields): string
+    {
+        return self::hiddenFields([$view->id => [...$fields, 'token' => $view->csrfToken]])
+            .($view->csrfField === null ? '' : self::hiddenFields([$view->csrfField => $view->csrfToken]));
     }
 
     private function form(GridView $view): string
@@ -212,10 +223,9 @@ final class HtmlRenderer implements Renderer
         }
 
         $html = sprintf('<form class="dg-form" method="post" action="%s">', self::e(($view->url)([])));
-        $html .= self::hiddenFields([$view->id => [
-            'action' => $form->key === null ? 'create' : 'update',
-            'token' => $view->csrfToken,
-        ] + ($form->key === null ? [] : ['key' => $form->key])]);
+        $html .= self::actionFields($view, $form->key === null
+            ? ['action' => 'create']
+            : ['action' => 'update', 'key' => $form->key]);
 
         foreach ($view->columns as $column) {
             if ($column->editable) {

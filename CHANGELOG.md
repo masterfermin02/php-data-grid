@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Laravel: return a `GridPage` from a route to use the grid with Laravel's request, CSRF token and responses.
+- `NamedCsrfGuard`, for other frameworks that check the CSRF token themselves.
+
 ## 0.1.0 - 2026-12-26
 
 First version: search, sorting, pagination, create/edit/delete, CSV and JSON export,
